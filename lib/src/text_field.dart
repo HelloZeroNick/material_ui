@@ -22,6 +22,7 @@ import 'color_scheme.dart';
 import 'colors.dart';
 import 'debug.dart';
 import 'desktop_text_selection.dart';
+import 'selection_handle.dart';
 import 'input_decorator.dart';
 import 'magnifier.dart';
 import 'material_localizations.dart';
@@ -327,7 +328,10 @@ class TextField extends StatefulWidget {
     this.scrollPadding = const EdgeInsets.all(20.0),
     this.dragStartBehavior = DragStartBehavior.start,
     bool? enableInteractiveSelection,
-    this.selectAllOnFocus,
+    // Upstream lib/scripts/material/text_field.patch: focusing a text field on
+    // desktop must not select all of its content. Call sites that want the
+    // framework default can pass true explicitly.
+    this.selectAllOnFocus = false,
     this.selectionControls,
     this.onTap,
     this.onTapAlwaysCalled = false,
@@ -1683,9 +1687,22 @@ class _TextFieldState extends State<TextField>
 
       case TargetPlatform.android:
       case TargetPlatform.fuchsia:
-      case TargetPlatform.ohos:
         forcePressEnabled = false;
         textSelectionControls ??= materialTextSelectionHandleControls;
+        paintCursorAboveText = false;
+        cursorOpacityAnimates ??= false;
+        cursorColor = _hasError
+            ? _errorColor
+            : widget.cursorColor ?? selectionStyle.cursorColor ?? theme.colorScheme.primary;
+        selectionColor =
+            selectionStyle.selectionColor ?? theme.colorScheme.primary.withOpacity(0.40);
+
+      // OpenHarmony: use the system stem-and-ball handles instead of the
+      // Material teardrops (equivalent to the upstream selectable_text /
+      // text_field patches, which this package now simply owns).
+      case TargetPlatform.ohos:
+        forcePressEnabled = false;
+        textSelectionControls ??= ohosTextSelectionHandleControls;
         paintCursorAboveText = false;
         cursorOpacityAnimates ??= false;
         cursorColor = _hasError

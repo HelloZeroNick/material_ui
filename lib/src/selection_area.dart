@@ -14,6 +14,13 @@ import 'adaptive_text_selection_toolbar.dart';
 import 'debug.dart';
 import 'desktop_text_selection.dart';
 import 'magnifier.dart';
+import 'selection_edge_clamp.dart';
+import 'selection_haptics.dart';
+import 'selection_handle.dart';
+import 'selection_magnifier.dart';
+import 'selection_menu.dart';
+import 'selection_platform.dart';
+import 'selection_scroll_guard.dart';
 import 'text_selection.dart';
 import 'theme.dart';
 
@@ -115,6 +122,15 @@ class SelectionArea extends StatefulWidget {
     BuildContext context,
     SelectableRegionState selectableRegionState,
   ) {
+    // The framework's builder asserts on `contextMenuAnchors`, which force-unwraps
+    // selection points that can legitimately be null when an endpoint is scrolled
+    // out of view. buildSelectionContextMenu rebuilds equivalent anchors from
+    // SelectableRegionState.selectionEndpoints, which already null-falls back, and
+    // supplies the share / open / in-app-search actions the framework does not
+    // provide on OpenHarmony (see selection_menu.dart).
+    if (isOhosPlatform) {
+      return buildSelectionContextMenu(context, selectableRegionState);
+    }
     return AdaptiveTextSelectionToolbar.selectableRegion(
       selectableRegionState: selectableRegionState,
     );
@@ -135,25 +151,75 @@ class SelectionAreaState extends State<SelectionArea> {
   @override
   Widget build(BuildContext context) {
     assert(debugCheckHasMaterialLocalizations(context));
+
+    // Pointer tracking has to start during build: if the first pointer-down
+    // happens before this runs, the very first gesture is misclassified as a
+    // scrub instead of a selection (see selection_handle.dart).
+    if (isOhosPlatform) {
+      SelectionPointerTracker.instance.startTracking();
+    }
+
     final TextSelectionControls controls =
         widget.selectionControls ??
         switch (Theme.of(context).platform) {
-          TargetPlatform.android ||
-          TargetPlatform.fuchsia ||
-          TargetPlatform.ohos => materialTextSelectionHandleControls,
+          // OpenHarmony uses the system's stem-and-ball handles rather than the
+          // Material teardrops (see selection_handle.dart).
+          TargetPlatform.ohos => ohosTextSelectionHandleControls,
+          TargetPlatform.android || TargetPlatform.fuchsia => materialTextSelectionHandleControls,
           TargetPlatform.linux || TargetPlatform.windows => desktopTextSelectionHandleControls,
           TargetPlatform.iOS => cupertinoTextSelectionHandleControls,
           TargetPlatform.macOS => cupertinoDesktopTextSelectionHandleControls,
         };
+
+    // Wraps the caller's contextMenuBuilder so that the selection geometry is
+    // captured while the menu is built; app-side builders (written the upstream
+    // way) rely on it to read the current selection (selection_menu.dart).
+    Widget buildMenu(BuildContext context, SelectableRegionState state) {
+      SelectionMenuSelectionCache.beginMenu(state);
+      try {
+        return (widget.contextMenuBuilder ?? SelectionArea._defaultContextMenuBuilder)(
+          context,
+          state,
+        );
+      } finally {
+        SelectionMenuSelectionCache.endMenu();
+      }
+    }
+
     return SelectableRegion(
       key: _selectableRegionKey,
       selectionControls: controls,
       focusNode: widget.focusNode,
-      contextMenuBuilder: widget.contextMenuBuilder,
+      contextMenuBuilder: buildMenu,
+      // OpenHarmony uses the system capsule magnifier (112x72) instead of the
+      // Material square one (77x38); see selection_magnifier.dart.
       magnifierConfiguration:
-          widget.magnifierConfiguration ?? TextMagnifier.adaptiveMagnifierConfiguration,
-      onSelectionChanged: widget.onSelectionChanged,
-      child: widget.child,
+          widget.magnifierConfiguration ??
+          (isOhosPlatform
+              ? ohosTextMagnifierConfiguration
+              : TextMagnifier.adaptiveMagnifierConfiguration),
+      // Haptic feedback on selection changes has to be driven here rather than by
+      // the caller, so that it also fires while a drag leaves the text/handles.
+      onSelectionChanged: (SelectedContent? content) {
+        notifySelectionChanged(content?.plainText);
+        widget.onSelectionChanged?.call(content);
+      },
+      // When a handle is dragged past the left/right edge of the text, the
+      // framework snaps the endpoint to the start/end of the whole paragraph.
+      // This scope clamps the incoming positions back onto the row under the
+      // finger before they reach the selectable (selection_edge_clamp.dart).
+      child: EdgeClampingSelectionScope(
+        contextMenuBuilder: buildMenu,
+        // Inside a horizontally scrollable ancestor, the framework's horizontal
+        // recognizer wins the arena eagerly but produces no selection, so the
+        // content cannot be scrolled at all. This guard drives the scroll
+        // alongside instead of competing for the gesture
+        // (selection_scroll_guard.dart).
+        child: HorizontalScrollPriorityGuard(
+          enabled: isOhosPlatform && hasHorizontalScrollableAncestor(context),
+          child: widget.child,
+        ),
+      ),
     );
   }
 }

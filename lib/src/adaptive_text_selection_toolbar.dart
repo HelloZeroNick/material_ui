@@ -11,6 +11,8 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/rendering.dart';
 
 import 'debug.dart';
+import 'selection_menu.dart';
+import 'selection_platform.dart';
 import 'desktop_text_selection_toolbar.dart';
 import 'desktop_text_selection_toolbar_button.dart';
 import 'material_localizations.dart';
@@ -67,7 +69,8 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
   ///   children for content that is selectable but not editable.
   /// {@endtemplate}
   const AdaptiveTextSelectionToolbar({super.key, required this.children, required this.anchors})
-    : buttonItems = null;
+    : buttonItems = null,
+      state = null;
 
   /// Create an instance of [AdaptiveTextSelectionToolbar] whose children will
   /// be built from the given [buttonItems].
@@ -81,11 +84,15 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
   /// {@macro material_ui.AdaptiveTextSelectionToolbar.editable}
   /// {@macro material_ui.AdaptiveTextSelectionToolbar.editableText}
   /// {@macro material_ui.AdaptiveTextSelectionToolbar.selectable}
-  const AdaptiveTextSelectionToolbar.buttonItems({
+  AdaptiveTextSelectionToolbar.buttonItems({
     super.key,
-    required this.buttonItems,
+    required List<ContextMenuButtonItem> buttonItems,
     required this.anchors,
-  }) : children = null;
+  }) : buttonItems = buttonItems,
+       children = null,
+       // Only non-null while a SelectionArea (src/selection_area.dart) is
+       // building its menu; see SelectionMenuSelectionCache.beginMenu.
+       state = SelectionMenuSelectionCache.currentState;
 
   /// Create an instance of [AdaptiveTextSelectionToolbar] with the default
   /// children for an editable field.
@@ -117,6 +124,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
     required VoidCallback? onLiveTextInput,
     required this.anchors,
   }) : children = null,
+       state = null,
        buttonItems = EditableText.getEditableButtonItems(
          clipboardStatus: clipboardStatus,
          onCopy: onCopy,
@@ -142,6 +150,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
     super.key,
     required EditableTextState editableTextState,
   }) : children = null,
+       state = null,
        buttonItems = editableTextState.contextMenuButtonItems,
        anchors = editableTextState.contextMenuAnchors;
 
@@ -162,6 +171,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
     required SelectionGeometry selectionGeometry,
     required this.anchors,
   }) : children = null,
+       state = null,
        buttonItems = SelectableRegion.getSelectableButtonItems(
          selectionGeometry: selectionGeometry,
          onCopy: onCopy,
@@ -183,6 +193,7 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
     super.key,
     required SelectableRegionState selectableRegionState,
   }) : children = null,
+       state = selectableRegionState,
        buttonItems = selectableRegionState.contextMenuButtonItems,
        anchors = selectableRegionState.contextMenuAnchors;
 
@@ -197,6 +208,14 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
 
   /// {@macro cupertino_ui.AdaptiveTextSelectionToolbar.anchors}
   final TextSelectionToolbarAnchors anchors;
+
+  /// The [SelectableRegionState] this menu was built for, when it was built
+  /// from a [SelectionArea]; null for editable-text menus.
+  ///
+  /// Captured by the `buttonItems` constructor from
+  /// [SelectionMenuSelectionCache.currentState], which the SelectionArea sets
+  /// while it is invoking the caller's contextMenuBuilder.
+  final SelectableRegionState? state;
 
   /// Returns the default button label String for the button of the given
   /// [ContextMenuButtonType] on any platform.
@@ -307,9 +326,28 @@ class AdaptiveTextSelectionToolbar extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    // When this menu was built for a SelectionArea, add the share action that
+    // OpenHarmony's framework omits, and render the capsule toolbar instead of
+    // the Material one (selection_toolbar.dart / selection_menu.dart).
+    final SelectableRegionState? regionState = state;
+    List<ContextMenuButtonItem>? effectiveItems = buttonItems;
+    if (regionState != null && buttonItems != null && isOhosPlatform) {
+      final List<ContextMenuButtonItem> decorated = List<ContextMenuButtonItem>.of(buttonItems!);
+      ensureShareButton(
+        decorated,
+        selectedTextOf: () => SelectionMenuSelectionCache.plainText,
+        hideToolbar: regionState.hideToolbar,
+      );
+      final Widget? ohos = buildOhosToolbarForRegion(regionState, decorated);
+      if (ohos != null) {
+        return ohos;
+      }
+      effectiveItems = decorated;
+    }
+
     final List<Widget> resultChildren = children != null
         ? children!
-        : getAdaptiveButtons(context, buttonItems!).toList();
+        : getAdaptiveButtons(context, effectiveItems!).toList();
 
     switch (Theme.of(context).platform) {
       case TargetPlatform.iOS:

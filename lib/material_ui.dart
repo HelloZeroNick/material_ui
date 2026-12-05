@@ -17,7 +17,41 @@
 /// @docImport 'package:intl/intl.dart';
 library material_ui;
 
-export 'package:flutter/widgets.dart';
+// See https://github.com/flutter/flutter/issues/174848: exports of the SDK's
+// @internal TranslateAnimationSource must be hidden explicitly.
+// The widgets-layer files below are shadowed by the equivalents in
+// src/compat/, which carry the small behavioural patches that upstream applies
+// to the framework (gesture recognizer injection, public text painter, ...).
+// Keeping the names identical means call sites read exactly like upstream.
+export 'package:flutter/widgets.dart'
+    hide
+        TranslateAnimationSource,
+        Scrollable,
+        ScrollableState,
+        EdgeDraggingAutoScroller,
+        PageView,
+        DraggableScrollableSheet,
+        DraggableScrollableController,
+        RichText,
+        Text;
+
+// src/theme.dart depends on cupertino_ui for CupertinoTheme/CupertinoThemeData.
+// That package re-exports package:flutter/widgets.dart as well, so hide the
+// widgets-layer names this library replaces a second time to avoid exporting
+// two conflicting declarations of the same name.
+export 'package:cupertino_ui/cupertino_ui.dart'
+    hide
+        // @internal in the SDK, so it cannot be part of a package's public API.
+        TranslateAnimationSource,
+        Text,
+        RichText,
+        Scrollable,
+        ScrollableState,
+        EdgeDraggingAutoScroller,
+        PageView,
+        DraggableScrollableSheet,
+        DraggableScrollableController,
+        RefreshCallback;
 
 export 'src/about.dart';
 export 'src/action_buttons.dart';
@@ -163,9 +197,9 @@ export 'src/search.dart';
 export 'src/search_anchor.dart';
 export 'src/search_bar_theme.dart';
 export 'src/search_view_theme.dart';
+export 'src/selectable_text.dart';
 export 'src/segmented_button.dart';
 export 'src/segmented_button_theme.dart';
-export 'src/selectable_text.dart';
 export 'src/selection_area.dart';
 export 'src/shadows.dart';
 export 'src/shapes/shapes.dart';
@@ -206,3 +240,34 @@ export 'src/tooltip_theme.dart';
 export 'src/tooltip_visibility.dart';
 export 'src/typography.dart';
 export 'src/user_accounts_drawer_header.dart';
+
+// TODO(compat): widgets-layer patch equivalents (lib/scripts/*.patch upstream).
+export 'src/compat/scrollable.dart'
+    hide
+        ViewportBuilder,
+        TwoDimensionalViewportBuilder,
+        DiagonalDragBehavior,
+        TwoDimensionalScrollable,
+        TwoDimensionalScrollableState;
+export 'src/compat/scrollable_helpers.dart';
+export 'src/compat/page_view.dart';
+export 'src/compat/draggable_scrollable_sheet.dart';
+export 'src/compat/paragraph.dart';
+export 'src/compat/rich_text.dart';
+export 'src/compat/text.dart' show BaseText, Text;
+
+// Ripple / selection extras that the app wires up at startup.
+export 'src/ripple/adaptive_ink_ripple.dart' show AdaptiveInkRipple;
+export 'src/ripple/splash_policy.dart'
+    show isRippleTarget, kAdaptiveSplashFactory, resolveSplashFactory, withRippleSplash;
+// The ohos toolbar/menu are wired into src/adaptive_text_selection_toolbar.dart and
+// src/selection_area.dart instead of being re-exported as same-named wrappers.
+export 'src/selection_edge_clamp.dart';
+export 'src/selection_haptics.dart';
+export 'src/selection_handle.dart';
+export 'src/selection_magnifier.dart';
+export 'src/selection_menu.dart';
+export 'src/selection_platform.dart';
+export 'src/selection_toolbar.dart';
+export 'src/ohos_selection_theme.dart';
+export 'src/arkui_scroll_physics.dart';

@@ -11,6 +11,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 
 import 'material_localizations.dart';
+import 'ripple/splash_policy.dart';
 import 'theme_data.dart';
 import 'typography.dart';
 
@@ -213,7 +214,10 @@ class Theme extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _InheritedTheme(
-      theme: this,
+      // 注入自适应水波纹：业务侧任何一处 Theme(data: ...) 都会把 splashFactory
+      // 重置回去，这里在真正下发给子树前统一接管（规则见 ripple/splash_policy.dart：
+      // 只替换"通用默认"，InkSparkle / NoSplash / 自定义工厂保持原样）。
+      theme: _withRippleSplash(),
       child: CupertinoTheme(
         // If a CupertinoThemeData doesn't exist, we're using a
         // MaterialBasedCupertinoThemeData here instead of a CupertinoThemeData
@@ -222,6 +226,21 @@ class Theme extends StatelessWidget {
         child: _wrapsWidgetThemes(context, child),
       ),
     );
+  }
+
+  /// 返回注入了自适应水波纹的 [Theme] 副本；无需改动时返回当前实例。
+  ///
+  /// [withRippleSplash] 是幂等的（已注入过的 ThemeData 原样返回），所以
+  /// [AnimatedTheme] 与 [_InheritedTheme.wrap] 二次经过这里时不会重复包裹。
+  Theme _withRippleSplash() {
+    if (!isRippleTarget) {
+      return this;
+    }
+    final ThemeData injected = withRippleSplash(data);
+    if (identical(injected, data)) {
+      return this;
+    }
+    return Theme(data: injected, child: child);
   }
 
   @override

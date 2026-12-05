@@ -10,10 +10,10 @@ library;
 import 'dart:async';
 import 'dart:ui' as ui;
 
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' hide PageView, RenderParagraph, RichText, Scrollable, ScrollableState, Text;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
+import 'package:flutter/rendering.dart' hide PageView, RenderParagraph, RichText, Scrollable, ScrollableState, Text;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

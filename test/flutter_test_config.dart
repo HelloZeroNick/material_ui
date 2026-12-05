@@ -7,6 +7,7 @@ import 'dart:async';
 import 'goldens_io.dart' if (dart.library.js_interop) 'goldens_web.dart' as flutter_goldens;
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) {
-  // Enable golden file testing using Skia Gold.
+  // Golden tests run locally; Skia Gold integration is not wired up in this
+  // repository (see test/goldens_io.dart).
   return flutter_goldens.testExecutable(testMain);
 }

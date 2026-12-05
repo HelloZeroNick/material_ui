@@ -2433,7 +2433,7 @@ class ScaffoldState extends State<Scaffold>
   // Contains bottom sheets that may still be animating out of view.
   // Important if the app/user takes an action that could repeatedly show a
   // bottom sheet.
-  final List<_StandardBottomSheet> _dismissedBottomSheets = <_StandardBottomSheet>[];
+  final List<StandardBottomSheet> _dismissedBottomSheets = <StandardBottomSheet>[];
   PersistentBottomSheetController? _currentBottomSheet;
   final GlobalKey _currentBottomSheetKey = GlobalKey();
   LocalHistoryEntry? _persistentSheetHistoryEntry;
@@ -2468,7 +2468,7 @@ class ScaffoldState extends State<Scaffold>
       // otherwise may cause duplicate GlobalKey assertion if the sheet sub-tree contains
       // GlobalKey widgets.
       if (_dismissedBottomSheets.isNotEmpty) {
-        final sheets = List<_StandardBottomSheet>.of(_dismissedBottomSheets, growable: false);
+        final sheets = List<StandardBottomSheet>.of(_dismissedBottomSheets, growable: false);
         for (final sheet in sheets) {
           sheet.animationController.reset();
         }
@@ -2556,8 +2556,8 @@ class ScaffoldState extends State<Scaffold>
     }());
 
     final completer = Completer<void>();
-    final bottomSheetKey = GlobalKey<_StandardBottomSheetState>();
-    late _StandardBottomSheet bottomSheet;
+    final bottomSheetKey = GlobalKey<StandardBottomSheetState>();
+    late StandardBottomSheet bottomSheet;
 
     var removedEntry = false;
     var doingDispose = false;
@@ -2614,7 +2614,7 @@ class ScaffoldState extends State<Scaffold>
       }
     }
 
-    bottomSheet = _StandardBottomSheet(
+    bottomSheet = StandardBottomSheet(
       key: bottomSheetKey,
       animationController: animationController,
       enableDrag: enableDrag ?? !isPersistent,
@@ -2653,7 +2653,7 @@ class ScaffoldState extends State<Scaffold>
       ModalRoute.of(context)!.addLocalHistoryEntry(entry!);
     }
 
-    return PersistentBottomSheetController._(
+    return PersistentBottomSheetController(
       bottomSheet,
       completer,
       entry != null ? entry.remove : removeCurrentBottomSheet,
@@ -3391,6 +3391,16 @@ class ScaffoldFeatureController<T extends Widget, U> {
   final T _widget;
   final Completer<U> _completer;
 
+  /// The widget this controller manages (e.g. the [StandardBottomSheet]).
+  ///
+  /// Exposed (as upstream lib/scripts/material/scaffold.patch does) so that a
+  /// custom scaffold outside this library can compare the controller's feature
+  /// against its own widget.
+  T get widget => _widget;
+
+  /// The completer that resolves when the feature is dismissed.
+  Completer<U> get completer => _completer;
+
   /// Completes when the feature controlled by this object is no longer visible.
   Future<U> get closed => _completer.future;
 
@@ -3401,8 +3411,8 @@ class ScaffoldFeatureController<T extends Widget, U> {
   final StateSetter? setState;
 }
 
-class _StandardBottomSheet extends StatefulWidget {
-  const _StandardBottomSheet({
+class StandardBottomSheet extends StatefulWidget {
+  const StandardBottomSheet({
     super.key,
     required this.animationController,
     this.enableDrag = true,
@@ -3435,10 +3445,11 @@ class _StandardBottomSheet extends StatefulWidget {
   final BoxConstraints? constraints;
 
   @override
-  _StandardBottomSheetState createState() => _StandardBottomSheetState();
+  StandardBottomSheetState<StandardBottomSheet> createState() =>
+      StandardBottomSheetState<StandardBottomSheet>();
 }
 
-class _StandardBottomSheetState extends State<_StandardBottomSheet> {
+class StandardBottomSheetState<T extends StandardBottomSheet> extends State<T> {
   ParametricCurve<double> animationCurve = _standardBottomSheetCurve;
 
   @override
@@ -3456,7 +3467,7 @@ class _StandardBottomSheetState extends State<_StandardBottomSheet> {
   }
 
   @override
-  void didUpdateWidget(_StandardBottomSheet oldWidget) {
+  void didUpdateWidget(T oldWidget) {
     super.didUpdateWidget(oldWidget);
     assert(widget.animationController == oldWidget.animationController);
   }
@@ -3466,12 +3477,12 @@ class _StandardBottomSheetState extends State<_StandardBottomSheet> {
     widget.onClosing?.call();
   }
 
-  void _handleDragStart(DragStartDetails details) {
+  void handleDragStart(DragStartDetails details) {
     // Allow the bottom sheet to track the user's finger accurately.
     animationCurve = Curves.linear;
   }
 
-  void _handleDragEnd(DragEndDetails details, {bool? isClosing}) {
+  void handleDragEnd(DragEndDetails details, {bool? isClosing}) {
     // Allow the bottom sheet to animate smoothly from its current position.
     animationCurve = Split(widget.animationController.value, endCurve: _standardBottomSheetCurve);
   }
@@ -3524,8 +3535,8 @@ class _StandardBottomSheetState extends State<_StandardBottomSheet> {
             animationController: widget.animationController,
             enableDrag: widget.enableDrag,
             showDragHandle: widget.showDragHandle,
-            onDragStart: _handleDragStart,
-            onDragEnd: _handleDragEnd,
+            onDragStart: handleDragStart,
+            onDragEnd: handleDragEnd,
             onClosing: widget.onClosing!,
             builder: widget.builder,
             backgroundColor: widget.backgroundColor,
@@ -3548,16 +3559,26 @@ class _StandardBottomSheetState extends State<_StandardBottomSheet> {
 /// sheets. A bottom sheet is only persistent if it is set as the
 /// [Scaffold.bottomSheet].
 class PersistentBottomSheetController
-    extends ScaffoldFeatureController<_StandardBottomSheet, void> {
-  const PersistentBottomSheetController._(
-    super.widget,
-    super.completer,
-    super.close,
-    StateSetter super.setState,
-    this._isLocalHistoryEntry,
-  ) : super._();
+    extends ScaffoldFeatureController<StandardBottomSheet, void> {
+  /// Creates a controller for a standard bottom sheet.
+  ///
+  /// The public constructor (rather than only the private one used by
+  /// [ScaffoldState.showBottomSheet]) is what upstream
+  /// lib/scripts/material/scaffold.patch exposes, so that a custom scaffold
+  /// living outside this library can host its own sheets.
+  const PersistentBottomSheetController(
+    StandardBottomSheet super.widget,
+    Completer<void> super.completer,
+    VoidCallback super.close,
+    StateSetter? super.setState,
+    bool isLocalHistoryEntry,
+  ) : _isLocalHistoryEntry = isLocalHistoryEntry,
+      super._();
 
   final bool _isLocalHistoryEntry;
+
+  /// Whether the sheet was pushed as a [LocalHistoryEntry].
+  bool get isLocalHistoryEntry => _isLocalHistoryEntry;
 }
 
 class _ScaffoldScope extends InheritedWidget {

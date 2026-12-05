@@ -7,6 +7,12 @@
 //   packages/material_ui/tool/gen_defaults/bin/gen_defaults.dart.
 part of '../bottom_sheet.dart';
 
+/// The default [BottomSheetThemeData] used by Material 3.
+///
+/// Exposed publicly (as upstream does via lib/scripts/material/scaffold.patch)
+/// so that subclasses of [BottomSheet] outside this library can reuse it.
+typedef BottomSheetDefaultsM3 = _BottomSheetDefaultsM3;
+
 class _BottomSheetDefaultsM3 extends BottomSheetThemeData {
   _BottomSheetDefaultsM3(this.context)
     : super(

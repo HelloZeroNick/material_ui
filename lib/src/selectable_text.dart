@@ -19,6 +19,7 @@ import 'package:flutter/scheduler.dart';
 import 'adaptive_text_selection_toolbar.dart';
 import 'desktop_text_selection.dart';
 import 'magnifier.dart';
+import 'selection_handle.dart';
 import 'text_selection.dart';
 import 'theme.dart';
 
@@ -731,10 +732,22 @@ class _SelectableTextState extends State<SelectableText>
         cursorOffset = Offset(iOSHorizontalOffset / MediaQuery.devicePixelRatioOf(context), 0);
 
       case TargetPlatform.android:
-      case TargetPlatform.ohos:
       case TargetPlatform.fuchsia:
         forcePressEnabled = false;
         textSelectionControls ??= materialTextSelectionHandleControls;
+        paintCursorAboveText = false;
+        cursorOpacityAnimates = false;
+        cursorColor = widget.cursorColor ?? selectionStyle.cursorColor ?? theme.colorScheme.primary;
+        selectionColor =
+            selectionStyle.selectionColor ?? theme.colorScheme.primary.withOpacity(0.40);
+
+      // On OpenHarmony the framework's Material handles ("teardrop") are
+      // replaced by the system's stem-and-ball handles. This is what upstream
+      // achieves by patching selectable_text.dart; owning the source lets us
+      // just flip the default here.
+      case TargetPlatform.ohos:
+        forcePressEnabled = false;
+        textSelectionControls ??= ohosTextSelectionHandleControls;
         paintCursorAboveText = false;
         cursorOpacityAnimates = false;
         cursorColor = widget.cursorColor ?? selectionStyle.cursorColor ?? theme.colorScheme.primary;

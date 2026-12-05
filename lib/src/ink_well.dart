@@ -23,6 +23,7 @@ import 'debug.dart';
 import 'ink_highlight.dart';
 import 'material.dart';
 import 'material_state.dart';
+import 'ripple/splash_policy.dart';
 import 'theme.dart';
 
 // Examples can assume:
@@ -1151,7 +1152,10 @@ class _InkResponseState extends State<_InkResponseStateWidget>
       } // else we're probably in deactivate()
     }
 
-    splash = (widget.splashFactory ?? Theme.of(context).splashFactory).create(
+    // lib/scripts/ink_well.patch 等价点：只在"通用默认"被选中时换成自适应
+    // 水波纹（InkSparkle 复刻），业务显式选的 InkSparkle / NoSplash / 自定义
+    // 工厂原样透传。规则见 ripple/splash_policy.dart。
+    splash = resolveSplashFactory(widget.splashFactory ?? Theme.of(context).splashFactory).create(
       controller: inkController,
       referenceBox: referenceBox,
       position: position,

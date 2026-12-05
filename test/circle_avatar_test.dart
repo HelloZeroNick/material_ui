@@ -10,7 +10,7 @@ library;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show SynchronousFuture;
-import 'package:flutter/rendering.dart';
+import 'package:flutter/rendering.dart' hide PageView, RenderParagraph, RichText, Scrollable, ScrollableState, Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

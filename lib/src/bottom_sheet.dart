@@ -237,7 +237,7 @@ class BottomSheet extends StatefulWidget {
   final BoxConstraints? constraints;
 
   @override
-  State<BottomSheet> createState() => _BottomSheetState();
+  BottomSheetState<BottomSheet> createState() => _BottomSheetState<BottomSheet>();
 
   /// Creates an [AnimationController] suitable for a
   /// [BottomSheet.animationController].
@@ -258,8 +258,20 @@ class BottomSheet extends StatefulWidget {
   }
 }
 
-class _BottomSheetState extends State<BottomSheet> {
+/// The state of a [BottomSheet], exposing the members that subclasses need to
+/// implement a sheet that can be dragged open and closed.
+///
+/// This mirrors the public surface that upstream lib/scripts/material/scaffold.patch
+/// carves out of the framework so that widgets living outside this library
+/// (such as the app's MiniScaffold) can extend it.
+typedef BottomSheetState<T extends BottomSheet> = _BottomSheetState<T>;
+
+class _BottomSheetState<T extends BottomSheet> extends State<T> {
   final GlobalKey _childKey = GlobalKey(debugLabel: 'BottomSheet child');
+
+  /// The key of the sheet's child, used both to measure its height and to be
+  /// passed to the widget that subclasses build.
+  GlobalKey get childKey => _childKey;
 
   double get _childHeight {
     final renderBox = _childKey.currentContext!.findRenderObject()! as RenderBox;
@@ -270,14 +282,14 @@ class _BottomSheetState extends State<BottomSheet> {
 
   Set<WidgetState> dragHandleStates = <WidgetState>{};
 
-  void _handleDragStart(DragStartDetails details) {
+  void handleDragStart(DragStartDetails details) {
     setState(() {
       dragHandleStates.add(WidgetState.dragged);
     });
     widget.onDragStart?.call(details);
   }
 
-  void _handleDragUpdate(DragUpdateDetails details) {
+  void handleDragUpdate(DragUpdateDetails details) {
     assert(
       (widget.enableDrag || (widget.showDragHandle ?? false)) && widget.animationController != null,
       "'BottomSheet.animationController' cannot be null when 'BottomSheet.enableDrag' or 'BottomSheet.showDragHandle' is true. "
@@ -289,7 +301,7 @@ class _BottomSheetState extends State<BottomSheet> {
     widget.animationController!.value -= details.primaryDelta! / _childHeight;
   }
 
-  void _handleDragEnd(DragEndDetails details) {
+  void handleDragEnd(DragEndDetails details) {
     assert(
       (widget.enableDrag || (widget.showDragHandle ?? false)) && widget.animationController != null,
       "'BottomSheet.animationController' cannot be null when 'BottomSheet.enableDrag' or 'BottomSheet.showDragHandle' is true. "
@@ -380,9 +392,9 @@ class _BottomSheetState extends State<BottomSheet> {
       // no need to add it.
       if (!widget.enableDrag) {
         dragHandle = _BottomSheetGestureDetector(
-          onVerticalDragStart: _handleDragStart,
-          onVerticalDragUpdate: _handleDragUpdate,
-          onVerticalDragEnd: _handleDragEnd,
+          onVerticalDragStart: handleDragStart,
+          onVerticalDragUpdate: handleDragUpdate,
+          onVerticalDragEnd: handleDragEnd,
           child: dragHandle,
         );
       }
@@ -424,9 +436,9 @@ class _BottomSheetState extends State<BottomSheet> {
     return !widget.enableDrag
         ? bottomSheet
         : _BottomSheetGestureDetector(
-            onVerticalDragStart: _handleDragStart,
-            onVerticalDragUpdate: _handleDragUpdate,
-            onVerticalDragEnd: _handleDragEnd,
+            onVerticalDragStart: handleDragStart,
+            onVerticalDragUpdate: handleDragUpdate,
+            onVerticalDragEnd: handleDragEnd,
             child: bottomSheet,
           );
   }

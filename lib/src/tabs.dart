@@ -9,12 +9,14 @@ import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole, lerpDouble;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, HorizontalDragGestureRecognizer;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'app_bar.dart';
 import 'color_scheme.dart';
+import 'compat/page_view.dart' as compat;
 import 'colors.dart';
 import 'constants.dart';
 import 'debug.dart';
@@ -2294,7 +2296,30 @@ class TabBarView extends StatefulWidget {
     this.dragStartBehavior = DragStartBehavior.start,
     this.viewportFraction = 1.0,
     this.clipBehavior = Clip.hardEdge,
+    this.scrollDirection = Axis.horizontal,
+    this.hitTestBehavior = HitTestBehavior.opaque,
+    this.horizontalDragGestureRecognizer,
   });
+
+  /// The axis along which the page view scrolls.
+  ///
+  /// Defaults to [Axis.horizontal]. (Equivalent to the tabs hunk of upstream
+  /// lib/scripts/scrollable_gesture.patch.)
+  final Axis scrollDirection;
+
+  /// How the page view behaves during hit testing.
+  ///
+  /// Defaults to [HitTestBehavior.opaque]. (Equivalent to the tabs hunk of
+  /// upstream lib/scripts/scrollable_gesture.patch.)
+  final HitTestBehavior hitTestBehavior;
+
+  /// Builds the recognizer that drives horizontal drags.
+  ///
+  /// When null the framework creates its own. Supplying one lets callers share
+  /// a single recognizer with sibling gestures — used by the gallery viewer so
+  /// that one drag feeds both the pager and the zoomable image. (Equivalent to
+  /// the tabs hunk of upstream lib/scripts/scrollable_gesture.patch.)
+  final ValueGetter<HorizontalDragGestureRecognizer>? horizontalDragGestureRecognizer;
 
   /// This widget's selection and animation state.
   ///
@@ -2593,13 +2618,16 @@ class _TabBarViewState extends State<TabBarView> {
 
     return NotificationListener<ScrollNotification>(
       onNotification: _handleScrollNotification,
-      child: PageView(
+      child: compat.PageView(
+        scrollDirection: widget.scrollDirection,
         dragStartBehavior: widget.dragStartBehavior,
         clipBehavior: widget.clipBehavior,
         controller: _pageController,
+        hitTestBehavior: widget.hitTestBehavior,
         physics: widget.physics == null
             ? const PageScrollPhysics().applyTo(const ClampingScrollPhysics())
             : const PageScrollPhysics().applyTo(widget.physics),
+        horizontalDragGestureRecognizer: widget.horizontalDragGestureRecognizer,
         children: _childrenWithKey,
       ),
     );

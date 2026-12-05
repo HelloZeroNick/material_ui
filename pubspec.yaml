@@ -10,11 +10,13 @@ environment:
 
 dependencies:
   collection: ^1.19.1
+  # Cupertino from the OpenHarmony-adapted fork (it knows TargetPlatform.ohos).
+  # The pub-hosted cupertino_ui does not, and fails to compile against the
+  # OpenHarmony Flutter SDK.
   cupertino_ui:
     git:
-      url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
-      path: "packages/cupertino_ui"
-      ref: "oh-3.47.7-dev"
+      url: https://github.com/HelloZeroNick/cupertino_ui.git
+      ref: main
   flutter:
     sdk: flutter
   flutter_localizations:
@@ -26,8 +28,10 @@ dependencies:
 dev_dependencies:
   args: ^2.7.0
   file: ^7.0.1
-  flutter_goldens:
-    path: ../../script/flutter_goldens
+  # flutter_goldens is not published to pub; it only exists inside the Flutter
+  # SDK's own monorepo (and is declared there as a workspace member). It backs
+  # upstream's Skia Gold visual-regression CI, which this repo does not run, so
+  # it is not a dependency here. See test/flutter_test_config.dart.
   flutter_test:
     sdk: flutter
   # To track memory leaks.

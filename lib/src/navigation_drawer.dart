@@ -75,7 +75,17 @@ class NavigationDrawer extends StatelessWidget {
     this.onDestinationSelected,
     this.selectedIndex = 0,
     this.tilePadding = const EdgeInsets.symmetric(horizontal: 12.0),
+    this.flex = 1,
   });
+
+  /// {@template material_ui.NavigationDrawer.flex}
+  /// The flex factor of the scrollable area between [header] and [footer].
+  ///
+  /// Defaults to 1. Set it to 0 to make the drawer scroll area shrink-wrap its
+  /// content instead of filling the available height. (Equivalent to
+  /// lib/scripts/navigation_drawer.patch.)
+  /// {@endtemplate}
+  final int flex;
 
   /// The background color of the [Material] that holds the [NavigationDrawer]'s
   /// contents.
@@ -200,6 +210,7 @@ class NavigationDrawer extends StatelessWidget {
           children: <Widget>[
             ?header,
             Expanded(
+              flex: flex,
               child: Material(
                 type: MaterialType.transparency,
                 child: ListView(children: wrappedChildren),
@@ -417,7 +428,9 @@ class _NavigationDestinationBuilder extends StatelessWidget {
       child: _NavigationDestinationSemantics(
         child: SizedBox(
           height: navigationDrawerTheme.tileHeight ?? defaults.tileHeight,
-          child: inkWell,
+          // The destination needs its own transparent Material so that the ink
+          // splash paints above the NavigationIndicator instead of under it.
+          child: Material(type: MaterialType.transparency, child: inkWell),
         ),
       ),
     );

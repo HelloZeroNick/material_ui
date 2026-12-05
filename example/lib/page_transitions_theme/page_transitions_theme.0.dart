@@ -3,7 +3,7 @@
 // found in the LICENSE file.
 
 // #region body
-import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' hide PageView, RenderParagraph, RichText, Scrollable, ScrollableState, Text;
 import 'package:material_ui/material_ui.dart';
 
 /// Flutter code sample for [PageTransitionsTheme].
