@@ -11,6 +11,30 @@ See also the
 [`cupertino_ui`](https://github.com/flutter/packages/tree/main/packages/cupertino_ui)
 package, which is Flutter's official iOS- and macOS-style design library.
 
+## OpenHarmony (鸿蒙) adaptation
+
+This fork targets the OpenHarmony Flutter SDK (3.47.7). Install both design
+packages from the OpenHarmony-adapted `flutter_packages` fork so that
+`TargetPlatform.ohos` is supported:
+
+```yaml
+dependencies:
+  material_ui:
+    git:
+      url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
+      path: "packages/material_ui"
+      ref: "oh-3.47.7-dev"
+  cupertino_ui:
+    git:
+      url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
+      path: "packages/cupertino_ui"
+      ref: "oh-3.47.7-dev"
+```
+
+See [README.OpenHarmony.md](README.OpenHarmony.md) (or the
+[中文版](README.OpenHarmony_CN.md)) for the full compatibility table and
+adaptation notes.
+
 ## New to the package?
 
 Install the package with the following command:
