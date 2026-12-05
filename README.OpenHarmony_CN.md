@@ -14,11 +14,22 @@
 dependencies:
   material_ui:
     git:
+      url: "https://github.com/HelloZeroNick/material_ui.git"
+      ref: main
+  # cupertino_ui 仍使用鸿蒙适配 fork（支持 TargetPlatform.ohos）。
+  cupertino_ui:
+    git:
       url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
-      path: "packages/material_ui"
-      # 选择包含适配代码且与应用所用 Flutter 版本匹配的分支/TAG。
-      ref: oh-3.47.7-dev
+      path: "packages/cupertino_ui"
+      ref: "oh-3.47.7-dev"
 ```
+
+## 鸿蒙平台改动
+
+* **鸿蒙风格文本选择组件**：为 `TargetPlatform.ohos` 提供贴近系统体验的选择工具栏、手柄、放大镜与触感反馈，并由 OHOS 选择主题（`ohos_selection_theme.dart`）驱动。
+* **改进水波纹效果**：新增自适应水波纹（`adaptive_ink_ripple.dart`）及 OHOS 溅射策略与着色器，使点击反馈与系统风格一致。
+* **添加鸿蒙滑动动画参数**：新增 ArkUI 滚动物理（`arkui_scroll_physics.dart`），使滚动与回弹手感贴近 ArkUI 系统效果。
+* **修复 SelectionArea 选区错误 BUG**：修正 `SelectionArea` 选区区域不正确的问题（`selection_area.dart` 及选区覆盖/边界约束相关实现）。
 
 执行命令安装依赖：
 

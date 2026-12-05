@@ -16,11 +16,27 @@ Add the dependency to the pubspec.yaml of your project:
 dependencies:
   material_ui:
     git:
+      url: "https://github.com/HelloZeroNick/material_ui.git"
+      ref: main
+  # cupertino_ui stays on the OpenHarmony-adapted fork (supports TargetPlatform.ohos).
+  cupertino_ui:
+    git:
       url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
-      path: "packages/material_ui"
-      # Select a branch/TAG containing the adaptation for your Flutter version.
-      ref: oh-3.47.7-dev
+      path: "packages/cupertino_ui"
+      ref: "oh-3.47.7-dev"
 ```
+
+## OpenHarmony-specific changes
+
+* **HarmonyOS-style text selection component** — selection toolbar, handles,
+  magnifier and haptics for `TargetPlatform.ohos`, driven by an OHOS selection
+  theme (`ohos_selection_theme.dart`).
+* **Reworked ink ripple (水波纹) effect** — an adaptive ink ripple with an OHOS
+  splash policy and shader (`adaptive_ink_ripple.dart`).
+* **ArkUI scroll physics** — OpenHarmony/ArkUI scroll animation parameters
+  (`arkui_scroll_physics.dart`) for a system-consistent scroll feel.
+* **SelectionArea fix** — fixes the incorrect selection region in `SelectionArea`
+  (`selection_area.dart` and the selection coverage/edge-clamp helpers).
 
 Run the following command to install the dependency:
 

@@ -13,23 +13,37 @@ package, which is Flutter's official iOS- and macOS-style design library.
 
 ## OpenHarmony (鸿蒙) adaptation
 
-This fork targets the OpenHarmony Flutter SDK (3.47.7). Install both design
-packages from the OpenHarmony-adapted `flutter_packages` fork so that
-`TargetPlatform.ohos` is supported:
+This repository is the OpenHarmony-adapted fork of `material_ui`. It targets the
+OpenHarmony Flutter SDK (3.47.7) and adds OpenHarmony-specific behavior on top of
+upstream `material_ui`. Install it directly from this repository:
 
 ```yaml
 dependencies:
   material_ui:
     git:
-      url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
-      path: "packages/material_ui"
-      ref: "oh-3.47.7-dev"
+      url: "https://github.com/HelloZeroNick/material_ui.git"
+      ref: main
   cupertino_ui:
     git:
       url: "https://gitcode.com/CPF-Flutter/flutter_packages.git"
       path: "packages/cupertino_ui"
       ref: "oh-3.47.7-dev"
 ```
+
+### OpenHarmony-specific changes
+
+* **HarmonyOS-style text selection component** — a native-feeling selection
+  toolbar, handles, magnifier and haptics for `TargetPlatform.ohos`, driven by an
+  OHOS selection theme (`ohos_selection_theme.dart`).
+* **Reworked ink ripple (水波纹) effect** — an adaptive ink ripple with an OHOS
+  splash policy and ripple shader, so the splash behaves consistently with the
+  platform.
+* **ArkUI scroll physics** — adds the OpenHarmony/ArkUI scroll animation
+  parameters (`arkui_scroll_physics.dart`) so scrolling and overscroll match the
+  system feel.
+* **SelectionArea fix** — fixes the incorrect selection region in
+  `SelectionArea` (`selection_area.dart` and the selection coverage/edge-clamp
+  helpers).
 
 See [README.OpenHarmony.md](README.OpenHarmony.md) (or the
 [中文版](README.OpenHarmony_CN.md)) for the full compatibility table and
