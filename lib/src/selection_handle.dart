@@ -1,6 +1,17 @@
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/gestures.dart'
+    show
+        GestureBinding,
+        PointerCancelEvent,
+        PointerDownEvent,
+        PointerEvent,
+        PointerMoveEvent,
+        PointerUpEvent,
+        kDoubleTapSlop,
+        kDoubleTapTimeout,
+        kTouchSlop;
+import 'package:flutter/rendering.dart' show RenderEditable;
 
 import '../material_ui.dart' hide SelectionArea;
 import 'selection_coverage.dart';
@@ -79,12 +90,19 @@ class OhosTextSelectionHandleControls extends MaterialTextSelectionControls
     final Color background = theme.scaffoldBackgroundColor;
     final Size size = getHandleSize(textHeight);
 
+    // 手柄图形（球/杆）压在文字上或紧贴文字行，双击的**第二击**经常正好落在
+    // 这里。手柄在 Overlay 里层级最高，命中测试到它就终止，下面的文本收不到
+    // 第二击（`TapAndDragGestureRecognizer.consecutiveTapCount` 停在 1），
+    // 双击选词于是失效 —— 这就是「第二下点到手柄就选不了文本」。
+    //
+    // 由手柄自己接管：[_HandleTapRelay] 统计连击，第二击时把选词转发给文本；
+    // 单击仍是原来的 onTap（切换工具栏）；拖动由 SDK 外层的 PanGestureRecognizer
+    // 负责，不受影响。
     final Widget handle = SizedBox.fromSize(
       size: size,
       child: _HapticHandle(
-        child: GestureDetector(
+        child: _HandleTapRelay(
           onTap: onTap,
-          behavior: HitTestBehavior.translucent,
           child: CustomPaint(
             size: size,
             painter: OhosSelectionHandlePainter(
@@ -462,11 +480,323 @@ class OhosSelectionHandlePainter extends CustomPainter {
         ballAbove != oldDelegate.ballAbove ||
         drawBar != oldDelegate.drawBar;
   }
+
+  /// 只在**实际画出来的图形**（球 + 杆）上命中。
+  ///
+  /// 手柄盒子是 28 × (行高+28) 的热区（SDK 还会按 48 的最小可交互尺寸再向四周
+  /// 补齐），如果整盒都算命中，手柄就会把落点附近的指针事件全部吃掉：
+  /// 双击选词时第二击经常正好落在刚弹出的手柄热区里，事件到不了下面的文本，
+  /// 表现为「碰到手柄就无法再选择文本」。
+  ///
+  /// `CustomPaint.hitTestSelf` 用本方法（painter 存在时缺省整盒返回 true，
+  /// 必须覆写）；命中后 tap / pan 各识别器照常加入竞技场，拖动手柄不受影响。
+  @override
+  bool? hitTest(Offset position) {
+    final OhosHandleMetrics metrics = OhosHandleMetrics.forLineHeight(
+      textLineHeight,
+    );
+    final double cx = metrics.ballCenterX;
+    final double ballCenterY = ballAbove
+        ? metrics.startBallCenterY
+        : metrics.endBallCenterY;
+    // 球：以视觉外径（描边外沿 = ballDiameter + strokeWidth）做圆内判定。
+    final double ballRadius = (metrics.ballDiameter + metrics.strokeWidth) / 2;
+    final Offset ballCenter = Offset(cx, ballCenterY);
+    if ((position - ballCenter).distance <= ballRadius) {
+      return true;
+    }
+    // 杆：折叠光标不画杆（输入框自己的光标负责），此时杆不参与命中。
+    if (drawBar) {
+      final double barTop = ballAbove
+          ? metrics.startBarTop
+          : metrics.endBarTop;
+      final double barBottom = ballAbove
+          ? metrics.startBarBottom
+          : metrics.endBarBottom;
+      final Rect bar = Rect.fromLTRB(
+        cx - metrics.strokeWidth / 2,
+        barTop,
+        cx + metrics.strokeWidth / 2,
+        barBottom,
+      );
+      // 杆是圆头的，端点用圆近似；中段用矩形放大判定。
+      if (bar.inflate(metrics.strokeWidth / 2).contains(position) &&
+          (bar.contains(position) ||
+              (position - bar.topCenter).distance <= metrics.strokeWidth / 2 ||
+              (position - bar.bottomCenter).distance <=
+                  metrics.strokeWidth / 2)) {
+        return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// 给 `SelectionArea` / `SelectionText` 用的共享实例。
 final TextSelectionControls ohosTextSelectionHandleControls =
     OhosTextSelectionHandleControls();
+
+/// 手柄图形上的点击分发：**第二击转发成文本的「双击选词」**。
+///
+/// ## 为什么需要
+///
+/// 手柄（球 + 杆）画在 Overlay 最上层，命中测试到它就终止，下面的
+/// `RenderEditable` / `SelectableRegion` 收不到这一击。而双击的两次落点几乎相同，
+/// 第一击又常常正好把光标放在那里（`TextField` 聚焦后折叠手柄就贴在光标上），
+/// 于是**第二击几乎必然打在手柄上**：文本侧的 `TapAndDragGestureRecognizer` 的
+/// `consecutiveTapCount` 停在 1，`onDoubleTapDown` 永不触发 —— 表现为
+/// 「第二下点到手柄就选不了文本」。
+///
+/// ## 做法
+///
+/// 不把事件「透传」给下层：球挂在文字行之外，那里根本没有文字可命中，透传也没用。
+/// 由手柄自己识别连击并主动转发：
+///
+/// - 第 1 击：交给 [onTap]（保持原来的「点击手柄切换工具栏」语义）；
+/// - 第 2 击（间隔在 [kDoubleTapTimeout] 内、落点在 [kDoubleTapSlop] 内）：
+///   调 [_relayDoubleTap] 把选词下发给文本；
+/// - 拖动：`GestureDetector` 的 tap 识别器越过 `kTouchSlop` 后自行放弃，
+///   SDK 外层的 `PanGestureRecognizer` 照旧赢得竞技场，拖手柄不受影响。
+///
+/// 判定用 `onTapDown`（手指按下即到）而不是 `onTap`（抬起才到）：第二击必须在
+/// **按下**时就转发，否则文本侧的连击窗口会先超时。
+class _HandleTapRelay extends StatefulWidget {
+  const _HandleTapRelay({required this.onTap, required this.child});
+
+  /// 单击手柄（保持 SDK 原有语义：切换工具栏）。
+  final VoidCallback? onTap;
+
+  /// 被包裹的手柄内容。
+  final Widget child;
+
+  @override
+  State<_HandleTapRelay> createState() => _HandleTapRelayState();
+}
+
+class _HandleTapRelayState extends State<_HandleTapRelay> {
+  /// 全局观察到的「最近一次指针按下」（时间 + 落点），**包含落在文字上的按下**。
+  ///
+  /// 双击的**第一击落在文字上**（那时光标手柄还没出现，或不在落点上），只有第二
+  /// 击才会落到手柄图形上。手柄自己看不到第一击，所以必须从全局指针路由旁听。
+  ///
+  /// 全局路由在手柄挂载时注册；那时页面早已在运行，第一击之后手柄才出现 ——
+  /// 注册发生在第二击**之前**，因此能拿到正确的「上一次按下」。
+  static Duration? _lastDownTime;
+  static Offset? _lastDownPosition;
+
+  /// 当前挂载中的 relay 数量（多个手柄会同时存在：起/止两个）。
+  ///
+  /// 用引用计数挂全局路由：第一个 relay 挂上时注册，最后一个销毁时注销，
+  /// 避免路由常驻（它会被每个指针事件调用）。
+  static int _relayCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _relayCount++;
+    if (_relayCount == 1) {
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_routeGlobalDown);
+    }
+  }
+
+  @override
+  void dispose() {
+    _relayCount--;
+    if (_relayCount == 0) {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_routeGlobalDown);
+      // 顺手清掉缓存，避免下一次手柄出现时拿到陈旧的「上一击」。
+      _lastDownTime = null;
+      _lastDownPosition = null;
+    }
+    super.dispose();
+  }
+
+  /// 记录所有指针按下（只旁听，不参与竞技场）。
+  static void _routeGlobalDown(PointerEvent event) {
+    if (event is! PointerDownEvent) {
+      return;
+    }
+    _lastDownTime = event.timeStamp;
+    _lastDownPosition = event.position;
+  }
+
+  /// 正在跟踪的指针（按下后尚未决定是「点击」还是「拖拽」）。
+  int? _pointer;
+  Offset? _downPosition;
+
+  void _handlePointerDown(PointerDownEvent event) {
+    final Duration? lastTime = _lastDownTime;
+    final Offset? lastPosition = _lastDownPosition;
+    final bool isSecondTap;
+    if (lastTime == null || lastPosition == null) {
+      // 全局路由还没记录到任何按下：说明手柄是**刚刚**才挂上的（双击的第一击
+      // 之后），这一击就是双击的第二击。
+      isSecondTap = true;
+    } else {
+      // 有上一击的记录：间隔在双击窗口内、落点相近 → 这就是双击的第二击。
+      isSecondTap =
+          event.timeStamp - lastTime <= kDoubleTapTimeout &&
+          (event.position - lastPosition).distance <= kDoubleTapSlop;
+    }
+    if (!isSecondTap) {
+      return;
+    }
+    // 先记下按下位置，等确认「没有拖拽」再转发：手柄的拖动是 SDK 的
+    // PanGestureRecognizer 负责的，如果这里一按下就改选区，手柄位置会跳，
+    // 拖动就断了。
+    _pointer = event.pointer;
+    _downPosition = event.position;
+  }
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    if (event.pointer != _pointer) {
+      return;
+    }
+    final Offset? down = _downPosition;
+    if (down == null) {
+      return;
+    }
+    if ((event.position - down).distance > kTouchSlop) {
+      // 这是拖拽，不是点击：放弃转发，交给 SDK 的 Pan。
+      _pointer = null;
+      _downPosition = null;
+    }
+  }
+
+  void _handlePointerUp(PointerUpEvent event) {
+    if (event.pointer != _pointer) {
+      return;
+    }
+    final Offset? down = _downPosition;
+    _pointer = null;
+    _downPosition = null;
+    if (down == null) {
+      return;
+    }
+    if ((event.position - down).distance > kTouchSlop) {
+      return;
+    }
+    _relayDoubleTap(event.position);
+  }
+
+  void _handlePointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _pointer) {
+      return;
+    }
+    _pointer = null;
+    _downPosition = null;
+  }
+
+  /// 把「双击选词」转发给手柄所属的文本。
+  ///
+  /// 手柄由 SDK 的 Overlay 直接构建，本包没有插入点去拿 `EditableTextState`；
+  /// 但手柄的 `context` 在渲染树里，可以顺着祖先找到文本的渲染对象。
+  void _relayDoubleTap(Offset globalPosition) {
+    final RenderObject? renderObject = context.findRenderObject();
+    if (renderObject == null || !renderObject.attached) {
+      return;
+    }
+    // 输入框（TextField / SelectableText）：直接驱动 RenderEditable。
+    final RenderEditable? editable = _findRenderEditable(globalPosition);
+    if (editable != null) {
+      final Offset clamped = _clampToTextRow(editable, globalPosition);
+      editable.selectWordsInRange(
+        from: clamped,
+        cause: SelectionChangedCause.doubleTap,
+      );
+      return;
+    }
+    // 找不到所属文本（例如手柄属于 SelectionArea 的只读选区）：不处理，
+    // 保持 SDK 原行为（单击手柄切换工具栏）。
+  }
+
+  /// 把落点投影回**文字行**内。
+  ///
+  /// 球的圆心挂在文字行**之外**（起手柄在行上沿之上、止手柄/折叠光标在行下沿
+  /// 之下）。`RenderEditable.selectWordsInRange` 内部按 `globalToLocal(from)` 求
+  /// 文本位置，点落在行外（尤其超出 `RenderEditable` 的矩形）时算出来的词不可靠，
+  /// 常常选不出词。所以把纵向坐标换成**首行文字的中线**，横向保持不变 ——
+  /// 这样选出来的词正是手指所指的那一列。
+  Offset _clampToTextRow(RenderEditable editable, Offset globalPosition) {
+    final Offset origin = editable.localToGlobal(Offset.zero);
+    final Rect rect = origin & editable.size;
+    // 首行中线：行高从 RenderEditable 拿，取第一行的竖直中心。
+    final double lineCenterY =
+        origin.dy + editable.preferredLineHeight / 2;
+    return Offset(
+      globalPosition.dx.clamp(rect.left, rect.right),
+      lineCenterY.clamp(rect.top, rect.bottom),
+    );
+  }
+
+  /// 找这个手柄所属的可编辑文本。
+  ///
+  /// 不能按落点找：球的圆心挂在文字行**之外**（起手柄在上、止手柄/折叠光标在
+  /// 下），`RenderEditable` 的矩形根本不含球的位置。
+  ///
+  /// 手柄只会在文本有选区时出现，而手柄的落点对应选区的一个端点。所以按
+  /// 「选区端点离这个手柄最近」来认领：遍历渲染树里的 `RenderEditable`，
+  /// 取端点距离最小的那个（阈值放宽到一个手柄盒子的尺寸，避免认错）。
+  RenderEditable? _findRenderEditable(Offset globalPosition) {
+    final RenderObject? root = _renderView;
+    if (root == null) {
+      return null;
+    }
+    RenderEditable? best;
+    double bestDistance = double.infinity;
+    void visit(RenderObject node) {
+      if (node is RenderEditable && node.attached && node.hasSize) {
+        final TextSelection? selection = node.selection;
+        if (selection != null && selection.isValid) {
+          for (final TextSelectionPoint endpoint
+              in node.getEndpointsForSelection(selection)) {
+            final Offset global = node.localToGlobal(endpoint.point);
+            final double distance = (global - globalPosition).distance;
+            if (distance < bestDistance) {
+              bestDistance = distance;
+              best = node;
+            }
+          }
+        }
+      }
+      node.visitChildren(visit);
+    }
+    root.visitChildren(visit);
+    // 超过两个手柄盒子的距离就不认（说明这个手柄不属于任何可编辑文本）。
+    if (bestDistance > OhosHandleMetrics.forLineHeight(20).size.height * 4) {
+      return null;
+    }
+    return best;
+  }
+
+  /// 当前 View 的根渲染对象（`RenderView` 的子树根）。
+  ///
+  /// 手柄在根 `Overlay` 里，从它往上只能走到 `RenderView`；`RenderView` 自身
+  /// 不是可命中节点，但它的 `child` 是整棵树的根，从那里往下能搜到页面里的
+  /// `RenderEditable`。
+  RenderObject? get _renderView {
+    final RenderObject? renderObject = context.findRenderObject();
+    RenderObject? current = renderObject;
+    while (current != null && current.parent != null) {
+      current = current.parent;
+    }
+    // current 此时是 RenderView；真正要遍历的是它的子树。
+    return current;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // [Listener] 只用来拿原始指针事件（不参与竞技场）；单击语义仍由
+    // [GestureDetector] 的 onTap 负责。
+    return Listener(
+      onPointerDown: _handlePointerDown,
+      onPointerMove: _handlePointerMove,
+      onPointerUp: _handlePointerUp,
+      onPointerCancel: _handlePointerCancel,
+      child: GestureDetector(onTap: widget.onTap, child: widget.child),
+    );
+  }
+}
 
 /// 拖**手柄**时的触感反馈。
 ///
