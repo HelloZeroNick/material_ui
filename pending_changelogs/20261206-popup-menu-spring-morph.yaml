@@ -8,6 +8,12 @@ changelog: |
   - Removed the per-item staggered fade; items now appear together with the
     card. `PopupMenu`'s item keys stay on the items, so scrolling the initial
     value into view is unchanged.
+  - On OpenHarmony the popup menu is now locked to one look: the ambient
+    `PopupMenuTheme` and the `showMenu`/`PopupMenuButton` style arguments are
+    ignored. The menu always uses a 16px rounded card on `surfaceContainerLow`
+    at elevation 3 with a transparent surface tint, 4px vertical menu padding,
+    12px item padding, `Clip.antiAlias`, `labelLarge` at 15px / w500 / 0.1
+    letter spacing, and 26px icons.
   - Added `SpringCurve`, a `Curve` that plays a `SpringDescription` over a
     portion of an animation and still ends exactly at 1.0.
 version: minor

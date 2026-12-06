@@ -52,6 +52,36 @@ const double _kMenuMinWidth = 2.0 * _kMenuWidthStep;
 const double _kMenuWidthStep = 56.0;
 const double _kMenuScreenPadding = 8.0;
 
+// Locks the popup menu to one look on OpenHarmony, ignoring both the ambient
+// PopupMenuTheme and the arguments passed to showMenu/PopupMenuButton.
+const bool _kLockPopupMenuStyle = true;
+const double _kMenuLockedRadius = 16.0;
+const double _kMenuLockedElevation = 3.0;
+const double _kMenuLockedMenuPadding = 4.0;
+const double _kMenuLockedItemPadding = 12.0;
+// Slightly larger than the reference so the menu reads comfortably on a phone.
+const double _kMenuLockedFontSize = 15.0;
+const double _kMenuLockedIconSize = 26.0;
+
+/// The label style every popup menu item uses on OpenHarmony, regardless of the
+/// app's theme: medium weight, 0.1 letter spacing, slightly larger than the
+/// Material default so the menu reads comfortably on a phone.
+TextStyle _lockedMenuItemStyle(ThemeData theme, Set<WidgetState> states) {
+  final ColorScheme colors = theme.colorScheme;
+  final TextStyle style = (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
+    fontSize: _kMenuLockedFontSize,
+    letterSpacing: 0.1,
+    fontWeight: FontWeight.w500,
+  );
+  if (states.contains(WidgetState.disabled)) {
+    return style.apply(color: colors.onSurface.withValues(alpha: 0.38));
+  }
+  if (states.contains(WidgetState.selected)) {
+    return style.apply(color: colors.onSecondaryContainer);
+  }
+  return style.apply(color: colors.onSurface);
+}
+
 // The morphing menu card. It appears already half grown instead of as a point,
 // which reads as a menu blooming out of its anchor rather than a zoom from
 // nothing.
@@ -468,7 +498,11 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
         : _PopupMenuDefaultsM2(context);
     final states = <WidgetState>{if (!widget.enabled) WidgetState.disabled};
 
-    TextStyle style = theme.useMaterial3
+    final bool locked =
+        _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
+    TextStyle style = locked
+        ? _lockedMenuItemStyle(theme, states)
+        : theme.useMaterial3
         ? (widget.labelTextStyle?.resolve(states) ??
               popupMenuTheme.labelTextStyle?.resolve(states)! ??
               defaults.labelTextStyle!.resolve(states)!)
@@ -477,11 +511,12 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
     if (!widget.enabled && !theme.useMaterial3) {
       style = style.copyWith(color: theme.disabledColor);
     }
-    final EdgeInsetsGeometry padding =
-        widget.padding ??
-        (theme.useMaterial3
-            ? _PopupMenuDefaultsM3.menuItemPadding
-            : _PopupMenuDefaultsM2.menuItemPadding);
+    final EdgeInsetsGeometry padding = locked
+        ? const EdgeInsets.symmetric(horizontal: _kMenuLockedItemPadding)
+        : widget.padding ??
+              (theme.useMaterial3
+                  ? _PopupMenuDefaultsM3.menuItemPadding
+                  : _PopupMenuDefaultsM2.menuItemPadding);
 
     Widget item = AnimatedDefaultTextStyle(
       style: style,
@@ -816,21 +851,39 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
       );
     }
 
-    final ShapeBorder? shape = widget.route.shape ?? popupMenuTheme.shape ?? defaults.shape;
+    // On OpenHarmony the menu is locked to one look: the app's theme and the
+    // per-call arguments are ignored, so every menu in every app matches.
+    final bool locked = _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
+    final ColorScheme colors = theme.colorScheme;
+
+    final ShapeBorder? shape = locked
+        ? const RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(_kMenuLockedRadius)),
+          )
+        : widget.route.shape ?? popupMenuTheme.shape ?? defaults.shape;
     // Passed through as-is, so an unthemed menu keeps inheriting Material's own
     // default surface.
-    final Color? color = widget.route.color ?? popupMenuTheme.color ?? defaults.color;
+    final Color? color = locked
+        ? colors.surfaceContainerLow
+        : widget.route.color ?? popupMenuTheme.color ?? defaults.color;
     // The color the morphing card is painted with while the animation runs.
     final Color fillColor =
         color ?? (theme.useMaterial3 ? theme.colorScheme.surfaceContainer : theme.cardColor);
-    final double elevation =
-        widget.route.elevation ?? popupMenuTheme.elevation ?? defaults.elevation!;
-    final Color? shadowColor =
-        widget.route.shadowColor ?? popupMenuTheme.shadowColor ?? defaults.shadowColor;
-    final Color? surfaceTintColor =
-        widget.route.surfaceTintColor ??
-        popupMenuTheme.surfaceTintColor ??
-        defaults.surfaceTintColor;
+    final double elevation = locked
+        ? _kMenuLockedElevation
+        : widget.route.elevation ?? popupMenuTheme.elevation ?? defaults.elevation!;
+    final Color? shadowColor = locked
+        ? colors.shadow
+        : widget.route.shadowColor ?? popupMenuTheme.shadowColor ?? defaults.shadowColor;
+    final Color? surfaceTintColor = locked
+        ? Colors.transparent
+        : widget.route.surfaceTintColor ??
+              popupMenuTheme.surfaceTintColor ??
+              defaults.surfaceTintColor;
+    final EdgeInsetsGeometry? menuPadding = locked
+        ? const EdgeInsets.symmetric(vertical: _kMenuLockedMenuPadding)
+        : widget.route.menuPadding ?? popupMenuTheme.menuPadding ?? defaults.menuPadding;
+    final Clip clipBehavior = locked ? Clip.antiAlias : widget.clipBehavior;
     final BorderRadius borderRadius = _menuBorderRadius(shape, Directionality.of(context));
 
     final Widget child = ConstrainedBox(
@@ -846,8 +899,14 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
           explicitChildNodes: true,
           label: widget.semanticLabel,
           child: SingleChildScrollView(
-            padding: widget.route.menuPadding ?? popupMenuTheme.menuPadding ?? defaults.menuPadding,
-            child: ListBody(children: children),
+            padding: menuPadding,
+            child: locked
+                // The locked style also pins the icon size.
+                ? IconTheme.merge(
+                    data: const IconThemeData(size: _kMenuLockedIconSize),
+                    child: ListBody(children: children),
+                  )
+                : ListBody(children: children),
           ),
         ),
       ),
@@ -856,7 +915,7 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
     final Widget card = Material(
       shape: shape,
       color: color,
-      clipBehavior: widget.clipBehavior,
+      clipBehavior: clipBehavior,
       type: MaterialType.card,
       elevation: elevation,
       shadowColor: shadowColor,
@@ -877,7 +936,7 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
           shadowColor: shadowColor,
           elevation: elevation,
           borderRadius: borderRadius,
-          clipBehavior: widget.clipBehavior,
+          clipBehavior: clipBehavior,
           textDirection: Directionality.of(context),
           child: card,
         );

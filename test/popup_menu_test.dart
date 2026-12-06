@@ -635,6 +635,74 @@ void main() {
     });
   });
 
+  testWidgets('Popup menu style is locked on OpenHarmony', (WidgetTester tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      // The app asks for a completely different menu; OpenHarmony ignores it.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            useMaterial3: true,
+            popupMenuTheme: const PopupMenuThemeData(
+              color: Color(0xFF00FF00),
+              elevation: 12,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(2)),
+              ),
+              menuPadding: EdgeInsets.all(20),
+            ),
+          ),
+          home: Scaffold(
+            body: Center(
+              child: PopupMenuButton<int>(
+                elevation: 20,
+                shape: const StadiumBorder(),
+                color: const Color(0xFFFF0000),
+                child: const Text('button'),
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+                  const PopupMenuItem<int>(value: 1, child: Text('One')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('button'));
+      await tester.pumpAndSettle();
+
+      final Material card = tester.widget<Material>(
+        find.ancestor(of: find.text('One'), matching: find.byType(Material)).last,
+      );
+      expect(card.color, const Color(0xFFF7F2FA)); // surfaceContainerLow
+      expect(card.elevation, 3.0);
+      expect(
+        card.shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
+      );
+      expect(card.clipBehavior, Clip.antiAlias);
+
+      final SingleChildScrollView scroll = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView),
+      );
+      expect(scroll.padding, const EdgeInsets.symmetric(vertical: 4.0));
+
+      // The label is slightly larger than the Material default.
+      final TextStyle? labelStyle = tester
+          .widget<AnimatedDefaultTextStyle>(
+            find.ancestor(
+              of: find.text('One'),
+              matching: find.byType(AnimatedDefaultTextStyle),
+            ).first,
+          )
+          .style;
+      expect(labelStyle?.fontSize, 15.0);
+      expect(labelStyle?.fontWeight, FontWeight.w500);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
   testWidgets('Popup menu morphs out of its top-end corner', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
