@@ -93,6 +93,35 @@ Offset _ballCenter(WidgetTester tester, int index) {
   return rect.topLeft + Offset(metrics.ballCenterX, centerY);
 }
 
+/// 手柄**杆**中心点的全局坐标。
+///
+/// 杆和球一样要能拖动：杆位于文字行**之内**，会和文本自己的拖选识别器竞争，
+/// 所以本条是独立于「拖球」的回归点。
+Offset _barCenter(WidgetTester tester, int index) {
+  final CustomPaint paint = tester.widget<CustomPaint>(_handles.at(index));
+  final OhosSelectionHandlePainter painter =
+      paint.painter! as OhosSelectionHandlePainter;
+  final OhosHandleMetrics metrics = OhosHandleMetrics.forLineHeight(
+    painter.textLineHeight,
+  );
+  final Rect rect = tester.getRect(_handles.at(index));
+  final double top = painter.ballAbove
+      ? metrics.startBarTop
+      : metrics.endBarTop;
+  final double bottom = painter.ballAbove
+      ? metrics.startBarBottom
+      : metrics.endBarBottom;
+  return rect.topLeft + Offset(metrics.ballCenterX, (top + bottom) / 2);
+}
+
+/// 这次按下是否命中手柄自身的图形（而不是下面那层文字）。
+bool _hitsHandle(WidgetTester tester, int index, Offset point) {
+  final RenderObject handlePaint = tester.renderObject(_handles.at(index));
+  final HitTestResult result = HitTestResult();
+  tester.binding.hitTestInView(result, point, tester.view.viewId);
+  return result.path.any((HitTestEntry entry) => entry.target == handlePaint);
+}
+
 void main() {
   testWidgets('双击第二击落在折叠手柄的球上仍能选词', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
@@ -245,6 +274,104 @@ void main() {
         _selectedText(tester),
         'internationalization',
         reason: 'SelectableText 的第二击落在手柄球上时同样要能选词',
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('拖动止手柄的杆能改选区（杆在文字行内，会与文本拖选竞争）', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      await _pump(tester);
+
+      final Offset wordPosition =
+          tester.getTopLeft(find.byType(EditableText)) + const Offset(60, 8);
+      await _tapAt(tester, wordPosition);
+      await _tapAt(tester, wordPosition);
+      expect(_handles, findsNWidgets(2));
+
+      // 前置条件：杆上的落点确实命中手柄图形（否则测的就不是手柄拖动）。
+      final Offset bar = _barCenter(tester, 1);
+      expect(
+        _hitsHandle(tester, 1, bar),
+        isTrue,
+        reason: '杆必须命中手柄，否则拖动测的是下层文字',
+      );
+
+      // 前置条件：杆位于文字行的纵向范围内 —— 这正是它要与文本拖选竞争的原因。
+      final Rect editableRect = tester.getRect(find.byType(EditableText));
+      expect(
+        bar.dy,
+        inInclusiveRange(editableRect.top, editableRect.bottom),
+        reason: '杆本来就压在文字行里',
+      );
+
+      await tester.pump(const Duration(milliseconds: 400));
+      final TextSelection before = _selection(tester);
+      final double handleLeftBefore = tester.getRect(_handles.at(1)).left;
+
+      final TestGesture drag = await tester.startGesture(
+        bar,
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      await drag.moveBy(const Offset(60, 0));
+      await tester.pump(const Duration(milliseconds: 20));
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      final double handleLeftAfter = tester.getRect(_handles.at(1)).left;
+      expect(
+        handleLeftAfter,
+        greaterThan(handleLeftBefore),
+        reason: '手柄必须跟着手指走（修复前手柄纹丝不动，是文本在扩选）',
+      );
+      expect(
+        _selection(tester).extentOffset,
+        greaterThan(before.extentOffset),
+        reason: '拖杆必须能扩大选区',
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('拖动起手柄的杆能改选区起点', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      await _pump(tester);
+
+      final Offset wordPosition =
+          tester.getTopLeft(find.byType(EditableText)) + const Offset(60, 8);
+      await _tapAt(tester, wordPosition);
+      await _tapAt(tester, wordPosition);
+      expect(_handles, findsNWidgets(2));
+
+      await tester.pump(const Duration(milliseconds: 400));
+      final TextSelection before = _selection(tester);
+      final Offset bar = _barCenter(tester, 0);
+      expect(_hitsHandle(tester, 0, bar), isTrue);
+
+      final TestGesture drag = await tester.startGesture(
+        bar,
+        kind: PointerDeviceKind.touch,
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      await drag.moveBy(const Offset(30, 0));
+      await tester.pump(const Duration(milliseconds: 20));
+      await drag.up();
+      await tester.pumpAndSettle();
+
+      expect(
+        _selection(tester).baseOffset,
+        greaterThan(before.baseOffset),
+        reason: '拖起手柄必须能移动选区起点，且终点不动',
+      );
+      expect(
+        _selection(tester).extentOffset,
+        before.extentOffset,
+        reason: '拖起手柄时终点不应移动',
       );
     } finally {
       debugDefaultTargetPlatformOverride = null;

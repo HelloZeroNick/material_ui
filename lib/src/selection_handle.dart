@@ -624,6 +624,15 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   int? _pointer;
   Offset? _downPosition;
 
+  /// 这一次按下是否可能是双击的第二击（决定抬起时要不要转发选词）。
+  bool _maybeSecondTap = false;
+
+  /// 这一次按下是否已经进入「拖动端点」状态。
+  bool _draggingEndpoint = false;
+
+  /// 拖动时被拖的那一端：true = 选区起点（base），false = 终点（extent）。
+  bool _dragBase = false;
+
   void _handlePointerDown(PointerDownEvent event) {
     final Duration? lastTime = _lastDownTime;
     final Offset? lastPosition = _lastDownPosition;
@@ -638,14 +647,12 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
           event.timeStamp - lastTime <= kDoubleTapTimeout &&
           (event.position - lastPosition).distance <= kDoubleTapSlop;
     }
-    if (!isSecondTap) {
-      return;
-    }
-    // 先记下按下位置，等确认「没有拖拽」再转发：手柄的拖动是 SDK 的
-    // PanGestureRecognizer 负责的，如果这里一按下就改选区，手柄位置会跳，
-    // 拖动就断了。
     _pointer = event.pointer;
     _downPosition = event.position;
+    _maybeSecondTap = isSecondTap;
+    _draggingEndpoint = false;
+    // 这一端是选区起点还是终点：按落点离哪一端更近判断。
+    _dragBase = _nearestEndpointIsBase(event.position);
   }
 
   void _handlePointerMove(PointerMoveEvent event) {
@@ -656,11 +663,16 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
     if (down == null) {
       return;
     }
-    if ((event.position - down).distance > kTouchSlop) {
-      // 这是拖拽，不是点击：放弃转发，交给 SDK 的 Pan。
-      _pointer = null;
-      _downPosition = null;
+    if (!_draggingEndpoint) {
+      if ((event.position - down).distance <= kTouchSlop) {
+        return;
+      }
+      // 越过触摸阈值：这是拖动手柄，不是点击。改为自己驱动选区，
+      // 并在拖动期间不再把这一串事件当成双击。
+      _draggingEndpoint = true;
+      _maybeSecondTap = false;
     }
+    _dragSelectionTo(event.position);
   }
 
   void _handlePointerUp(PointerUpEvent event) {
@@ -668,12 +680,24 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
       return;
     }
     final Offset? down = _downPosition;
+    final bool wasDragging = _draggingEndpoint;
+    final bool maybeSecondTap = _maybeSecondTap;
     _pointer = null;
     _downPosition = null;
+    _draggingEndpoint = false;
+    _maybeSecondTap = false;
     if (down == null) {
       return;
     }
+    if (wasDragging) {
+      // 拖动结束：位置已经由 move 驱动到位，抬起时补一次收尾。
+      _dragSelectionTo(event.position);
+      return;
+    }
     if ((event.position - down).distance > kTouchSlop) {
+      return;
+    }
+    if (!maybeSecondTap) {
       return;
     }
     _relayDoubleTap(event.position);
@@ -685,6 +709,67 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
     }
     _pointer = null;
     _downPosition = null;
+    _draggingEndpoint = false;
+    _maybeSecondTap = false;
+  }
+
+  /// 按落点判断被拖的是选区的起点还是终点。
+  ///
+  /// 手柄的球绘制在选中文字的两端：起手柄跟 `base` 走、止手柄跟 `extent` 走。
+  /// 拖动时要保持另一端不动，所以先认出这一端是谁。
+  bool _nearestEndpointIsBase(Offset globalPosition) {
+    final RenderEditable? editable = _findRenderEditable(globalPosition);
+    if (editable == null) {
+      return false;
+    }
+    final TextSelection? selection = editable.selection;
+    if (selection == null || !selection.isValid || selection.isCollapsed) {
+      return false;
+    }
+    final List<TextSelectionPoint> endpoints =
+        editable.getEndpointsForSelection(selection);
+    if (endpoints.length < 2) {
+      return false;
+    }
+    double distanceTo(TextSelectionPoint point) =>
+        (editable.localToGlobal(point.point) - globalPosition).distance;
+    return distanceTo(endpoints.first) <= distanceTo(endpoints.last);
+  }
+
+  /// 把选区被拖的那一端移到 [globalPosition]，另一端保持不动。
+  ///
+  /// 直接驱动 `RenderEditable` 而不是依赖 SDK 的 `PanGestureRecognizer`：
+  /// 杆位于文字行**之内**，文本自己的拖选识别器在同一个竞技场里会抢先获胜
+  /// （实测拖动杆时是文本在扩选、手柄纹丝不动），球因为挂在行外才没这个竞争。
+  /// 由手柄自己改选区，杆和球的行为就一致了。
+  void _dragSelectionTo(Offset globalPosition) {
+    final RenderEditable? editable = _findRenderEditable(globalPosition);
+    if (editable == null) {
+      return;
+    }
+    final TextSelection? selection = editable.selection;
+    if (selection == null || !selection.isValid || selection.isCollapsed) {
+      return;
+    }
+    final List<TextSelectionPoint> endpoints =
+        editable.getEndpointsForSelection(selection);
+    if (endpoints.length < 2) {
+      return;
+    }
+    // 落点可能滑到文字行之外，先投影回行内，位置才算得准。
+    final Offset clamped = _clampToTextRow(editable, globalPosition);
+    // `selectPositionAt` 以 (from, to) 设定两端：被拖的一端用落点，另一端保持原位。
+    final Offset basePoint = _dragBase
+        ? clamped
+        : editable.localToGlobal(endpoints.first.point);
+    final Offset extentPoint = _dragBase
+        ? editable.localToGlobal(endpoints.last.point)
+        : clamped;
+    editable.selectPositionAt(
+      from: basePoint,
+      to: extentPoint,
+      cause: SelectionChangedCause.drag,
+    );
   }
 
   /// 把「双击选词」转发给手柄所属的文本。
