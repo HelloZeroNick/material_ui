@@ -685,8 +685,8 @@ void main() {
       final SingleChildScrollView scroll = tester.widget<SingleChildScrollView>(
         find.byType(SingleChildScrollView),
       );
-      // The menu's own padding is equal on all four sides.
-      expect(scroll.padding, const EdgeInsets.all(8.0));
+      // The menu insets itself vertically only, so items reach the side edges.
+      expect(scroll.padding, const EdgeInsets.symmetric(vertical: 4.0));
 
       // Each item is its own rounded button with a small margin around it.
       final Iterable<Padding> itemPaddings = tester.widgetList<Padding>(
@@ -702,7 +702,7 @@ void main() {
       );
       expect(itemMaterial.borderRadius, const BorderRadius.all(Radius.circular(12.0)));
 
-      // The label is slightly larger than the Material default.
+      // The label uses the reference size.
       final TextStyle? labelStyle = tester
           .widget<AnimatedDefaultTextStyle>(
             find.ancestor(
@@ -713,6 +713,58 @@ void main() {
           .style;
       expect(labelStyle?.fontSize, 14.0);
       expect(labelStyle?.fontWeight, FontWeight.w500);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('Selected item is filled on OpenHarmony', (WidgetTester tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: PopupMenuButton<int>(
+                initialValue: 2,
+                child: const Text('button'),
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+                  const PopupMenuItem<int>(value: 1, child: Text('One')),
+                  const PopupMenuItem<int>(value: 2, child: Text('Two')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('button'));
+      await tester.pumpAndSettle();
+
+      Material itemSurface(String label) => tester.widget<Material>(
+        find.ancestor(of: find.text(label), matching: find.byType(Material)).first,
+      );
+
+      final ThemeData theme = Theme.of(
+        tester.element(find.text('One')),
+      );
+      // Only the selected item is filled, with secondaryContainer.
+      expect(itemSurface('Two').color, theme.colorScheme.secondaryContainer);
+      expect(itemSurface('One').color, Colors.transparent);
+
+      // And it is still a rounded button.
+      expect(itemSurface('Two').borderRadius, const BorderRadius.all(Radius.circular(12.0)));
+
+      // The selected label switches to onSecondaryContainer.
+      final TextStyle selectedStyle = tester
+          .widget<AnimatedDefaultTextStyle>(
+            find.ancestor(
+              of: find.text('Two'),
+              matching: find.byType(AnimatedDefaultTextStyle),
+            ).first,
+          )
+          .style;
+      expect(selectedStyle.color, theme.colorScheme.onSecondaryContainer);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

@@ -57,8 +57,9 @@ const double _kMenuScreenPadding = 8.0;
 const bool _kLockPopupMenuStyle = true;
 const double _kMenuLockedRadius = 16.0;
 const double _kMenuLockedElevation = 3.0;
-// The menu's own padding, equal on all four sides.
-const double _kMenuLockedMenuPadding = 8.0;
+// The menu's own padding: the reference insets the menu vertically only, so the
+// items reach the card's side edges.
+const double _kMenuLockedMenuVerticalPadding = 4.0;
 // Each item is a rounded button with a small gap around it, much smaller than
 // the menu's own padding so the items still read as one group.
 const EdgeInsets _kMenuLockedItemOuterPadding = EdgeInsets.symmetric(
@@ -454,6 +455,15 @@ class PopupMenuItem<T> extends PopupMenuEntry<T> {
       PopupMenuItemState<T, PopupMenuItem<T>>();
 }
 
+/// Marks the item of a locked menu that is the selected one, so that item can
+/// paint its own selected surface.
+class _LockedSelectedItem extends InheritedWidget {
+  const _LockedSelectedItem({required super.child});
+
+  @override
+  bool updateShouldNotify(_LockedSelectedItem oldWidget) => false;
+}
+
 /// The [State] for [PopupMenuItem] subclasses.
 ///
 /// By default this implements the basic styling and layout of Material Design
@@ -471,6 +481,10 @@ class PopupMenuItem<T> extends PopupMenuEntry<T> {
 /// [PopupMenuItem]. The first, `T`, must match the type argument of that widget
 /// class, and is the type of values returned from this menu.
 class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
+  /// Whether this item is the selected one of a locked menu.
+  bool _lockedSelectionOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_LockedSelectedItem>() != null;
+
   /// The menu item contents.
   ///
   /// Used by the [build] method.
@@ -502,10 +516,14 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
     final PopupMenuThemeData defaults = theme.useMaterial3
         ? _PopupMenuDefaultsM3(context)
         : _PopupMenuDefaultsM2(context);
-    final states = <WidgetState>{if (!widget.enabled) WidgetState.disabled};
-
     final bool locked =
         _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
+    final bool selected = locked && _lockedSelectionOf(context);
+    final states = <WidgetState>{
+      if (!widget.enabled) WidgetState.disabled,
+      if (selected) WidgetState.selected,
+    };
+
     TextStyle style = locked
         ? _lockedMenuItemStyle(theme, states)
         : theme.useMaterial3
@@ -546,14 +564,15 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
 
     if (locked) {
       // Each item is its own rounded button, inset from the menu's edge by a
-      // small margin so the items read as a group inside the card.
+      // small margin so the items read as a group inside the card. The selected
+      // one is filled with secondaryContainer, the way the reference does it.
       const BorderRadius radius = BorderRadius.all(Radius.circular(_kMenuLockedItemRadius));
       return MergeSemantics(
         child: buildSemantics(
           child: Padding(
             padding: _kMenuLockedItemOuterPadding,
             child: Material(
-              color: Colors.transparent,
+              color: selected ? theme.colorScheme.secondaryContainer : Colors.transparent,
               borderRadius: radius,
               child: InkWell(
                 onTap: widget.enabled ? handleTap : null,
@@ -563,6 +582,9 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
                 child: ListTileTheme.merge(
                   contentPadding: EdgeInsets.zero,
                   titleTextStyle: style,
+                  iconColor: selected
+                      ? theme.colorScheme.onSecondaryContainer
+                      : theme.colorScheme.outline,
                   child: item,
                 ),
               ),
@@ -867,9 +889,24 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
         ? _PopupMenuDefaultsM3(context)
         : _PopupMenuDefaultsM2(context);
 
+    // On OpenHarmony the menu is locked to one look: the app's theme and the
+    // per-call arguments are ignored, so every menu in every app matches.
+    final bool locked = _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
+    final int selectedIndex = !locked || widget.route.initialValue == null
+        ? -1
+        : widget.route.items.indexWhere(
+            (PopupMenuEntry<T> entry) => entry.represents(widget.route.initialValue),
+          );
+
     for (var i = 0; i < widget.route.items.length; i += 1) {
       Widget item = widget.route.items[i];
-      if (widget.route.initialValue != null &&
+      if (locked) {
+        // The locked style paints the selected surface on the item itself, so
+        // the item only needs to know that it is the selected one.
+        if (i == selectedIndex) {
+          item = _LockedSelectedItem(child: item);
+        }
+      } else if (widget.route.initialValue != null &&
           widget.route.items[i].represents(widget.route.initialValue)) {
         item = ColoredBox(color: Theme.of(context).highlightColor, child: item);
       }
@@ -885,9 +922,6 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
       );
     }
 
-    // On OpenHarmony the menu is locked to one look: the app's theme and the
-    // per-call arguments are ignored, so every menu in every app matches.
-    final bool locked = _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
     final ColorScheme colors = theme.colorScheme;
 
     final ShapeBorder? shape = locked
@@ -915,7 +949,7 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
               popupMenuTheme.surfaceTintColor ??
               defaults.surfaceTintColor;
     final EdgeInsetsGeometry? menuPadding = locked
-        ? const EdgeInsets.all(_kMenuLockedMenuPadding)
+        ? const EdgeInsets.symmetric(vertical: _kMenuLockedMenuVerticalPadding)
         : widget.route.menuPadding ?? popupMenuTheme.menuPadding ?? defaults.menuPadding;
     final Clip clipBehavior = locked ? Clip.antiAlias : widget.clipBehavior;
     final BorderRadius borderRadius = _menuBorderRadius(shape, Directionality.of(context));
