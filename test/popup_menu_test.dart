@@ -634,6 +634,85 @@ void main() {
     });
   });
 
+  testWidgets('Popup menu morphs out of its top-end corner', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topRight,
+            child: PopupMenuButton<int>(
+              child: const Text('button'),
+              itemBuilder: (BuildContext context) {
+                return <PopupMenuEntry<int>>[
+                  const PopupMenuItem<int>(value: 1, child: Text('One')),
+                  const PopupMenuItem<int>(value: 2, child: Text('Two')),
+                ];
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    Finder surface() => find.byWidgetPredicate(
+      (Widget widget) => widget.runtimeType.toString() == '_PopupMenuSurface',
+    );
+
+    await tester.tap(find.text('button'));
+    await tester.pump();
+
+    // The menu starts as a card anchored at its top-end corner and grows out of
+    // it, so its top and end edges stay put.
+    final Rect start = tester.getRect(surface());
+    expect(start.height, lessThan(112.0));
+
+    await tester.pump(const Duration(milliseconds: 60));
+    final Rect mid = tester.getRect(surface());
+    expect(mid.top, start.top);
+    expect(mid.right, start.right);
+    expect(mid.height, greaterThan(start.height));
+
+    await tester.pumpAndSettle();
+    final Rect settled = tester.getRect(surface());
+    expect(settled.size, const Size(112.0, 112.0));
+    expect(settled.top, start.top);
+    expect(settled.right, start.right);
+
+    // The settled menu is painted by the card itself, not by the morphing
+    // platter, so the whole menu is hit-testable again.
+    expect(find.text('One').hitTestable(), findsOneWidget);
+    expect(find.text('Two').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('Popup menu content fades in as the card is revealed', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: PopupMenuButton<int>(
+              child: const Text('button'),
+              itemBuilder: (BuildContext context) {
+                return <PopupMenuEntry<int>>[
+                  const PopupMenuItem<int>(value: 1, child: Text('One')),
+                ];
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('button'));
+    await tester.pump();
+
+    // Nothing is faded per item any more: the whole card is revealed together,
+    // so every item is at full opacity from the very first frame.
+    final Iterable<FadeTransition> fades = tester.widgetList<FadeTransition>(
+      find.descendant(of: find.text('One'), matching: find.byType(FadeTransition), matchRoot: false),
+    );
+    expect(fades, isEmpty);
+  });
+
   testWidgets('PopupMenu positioning', (WidgetTester tester) async {
     final Widget testButton = PopupMenuButton<int>(
       itemBuilder: (BuildContext context) {
@@ -4419,6 +4498,12 @@ void main() {
       );
     }
 
+    // The menu morphs out of its anchor, so the box the route positions is the
+    // growing card rather than the settled one.
+    Size menuSize() => tester.getSize(
+      find.byWidgetPredicate((Widget widget) => widget.runtimeType.toString() == '_PopupMenuSurface'),
+    );
+
     // Test default animation.
     await tester.pumpWidget(buildPopupMenu());
 
@@ -4428,26 +4513,23 @@ void main() {
       const Duration(milliseconds: 100),
     ); // Advance the animation by 1/3 of its duration.
 
-    expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(112.0, 80.0)),
-    );
+    final Size openingSize = menuSize();
+    expect(openingSize.width, lessThan(112.0));
+    expect(openingSize.height, lessThan(160.0));
+    expect(openingSize.height, greaterThan(0.0));
 
     await tester.pump(
       const Duration(milliseconds: 100),
     ); // Advance the animation by 2/3 of its duration.
 
-    expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(112.0, 160.0)),
-    );
+    // The menu only ever grows while it opens.
+    final Size laterSize = menuSize();
+    expect(laterSize.width, greaterThanOrEqualTo(openingSize.width));
+    expect(laterSize.height, greaterThanOrEqualTo(openingSize.height));
 
     await tester.pumpAndSettle(); // Advance the animation to the end.
 
-    expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(112.0, 160.0)),
-    );
+    expect(menuSize(), const Size(112.0, 160.0));
 
     // Tap outside to dismiss the menu.
     await tester.tapAt(const Offset(20.0, 20.0));
@@ -4462,16 +4544,15 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1)); // Advance the animation by 1 millisecond.
 
-    expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(112.0, 160.0)),
-    );
+    expect(menuSize(), const Size(112.0, 160.0));
 
     // Tap outside to dismiss the menu.
     await tester.tapAt(const Offset(20.0, 20.0));
     await tester.pumpAndSettle();
 
-    // Override the animation curve.
+    // Override the animation curve. The provided curve takes over the growth,
+    // so the card follows Easing.emphasizedAccelerate instead of the menu's own
+    // spring.
     await tester.pumpWidget(
       buildPopupMenu(animationStyle: const AnimationStyle(curve: Easing.emphasizedAccelerate)),
     );
@@ -4482,26 +4563,25 @@ void main() {
       const Duration(milliseconds: 100),
     ); // Advance the animation by 1/3 of its duration.
 
+    final double curvedProgress = Easing.emphasizedAccelerate.transform(1 / 3);
     expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(32.4, 15.4)),
+      menuSize(),
+      within(distance: 0.1, from: Size(112.0 * curvedProgress, 160.0 * curvedProgress)),
     );
 
     await tester.pump(
       const Duration(milliseconds: 100),
     ); // Advance the animation by 2/3 of its duration.
 
+    final double curvedLater = Easing.emphasizedAccelerate.transform(2 / 3);
     expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(112.0, 72.2)),
+      menuSize(),
+      within(distance: 0.1, from: Size(112.0 * curvedLater, 160.0 * curvedLater)),
     );
 
     await tester.pumpAndSettle(); // Advance the animation to the end.
 
-    expect(
-      tester.getSize(find.byType(Material).last),
-      within(distance: 0.1, from: const Size(112.0, 160.0)),
-    );
+    expect(menuSize(), const Size(112.0, 160.0));
   });
 
   testWidgets('PopupMenuButton scrolls initial value/selected value to visible', (

@@ -6,6 +6,7 @@
 /// @docImport 'text_button.dart';
 library;
 
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -27,6 +28,8 @@ import 'list_tile_theme.dart';
 import 'material.dart';
 import 'material_localizations.dart';
 import 'popup_menu_theme.dart';
+import 'shadows.dart';
+import 'spring_curve.dart';
 import 'text_theme.dart';
 import 'theme.dart';
 import 'tooltip.dart';
@@ -48,6 +51,45 @@ const double _kMenuMaxWidth = 5.0 * _kMenuWidthStep;
 const double _kMenuMinWidth = 2.0 * _kMenuWidthStep;
 const double _kMenuWidthStep = 56.0;
 const double _kMenuScreenPadding = 8.0;
+
+// The morphing menu card.
+const double _kMenuPlatterHeight = 48.0;
+const double _kMenuPlatterRadius = _kMenuPlatterHeight / 2;
+
+// FlClash's own popup menu plays its morph over [_kMenuReferenceDuration]; this
+// route is shorter, so the springs are scaled along with it. Scaling the play
+// window *and* the spring duration keeps the bounce of the reference instead of
+// cutting the spring off before it ever overshoots.
+const Duration _kMenuReferenceDuration = Duration(milliseconds: 750);
+
+final double _kMenuTimeScale =
+    _secondsOf(_kMenuDuration) / _secondsOf(_kMenuReferenceDuration);
+
+/// Builds a [SpringCurve] for [duration] and [bounce], scaled to
+/// [_kMenuDuration], optionally mirrored for the reverse (closing) animation.
+Curve _menuSpring({required Duration duration, double bounce = 0.0, bool reverse = false}) {
+  final Duration scaled = Duration(
+    microseconds: (duration.inMicroseconds * _kMenuTimeScale).round(),
+  );
+  final SpringCurve curve = SpringCurve(
+    SpringDescription.withDurationAndBounce(duration: scaled, bounce: bounce),
+    seconds: _secondsOf(scaled),
+  );
+  return reverse ? curve.flipped : curve;
+}
+
+final Curve _kMenuGrowSpring = _menuSpring(
+  duration: const Duration(milliseconds: 500),
+  bounce: 0.3,
+);
+
+final Curve _kMenuShrinkSpring = _menuSpring(
+  duration: const Duration(milliseconds: 340),
+  reverse: true,
+);
+
+double _secondsOf(Duration duration) =>
+    duration.inMicroseconds / Duration.microsecondsPerSecond;
 
 /// A base class for entries in a Material Design popup menu.
 ///
@@ -694,53 +736,58 @@ class _PopupMenu<T> extends StatefulWidget {
 }
 
 class _PopupMenuState<T> extends State<_PopupMenu<T>> {
-  List<CurvedAnimation> _opacities = const <CurvedAnimation>[];
+  CurvedAnimation? _grow;
+  CurvedAnimation? _reveal;
 
   @override
   void initState() {
     super.initState();
-    _setOpacities();
+    _createAnimations();
   }
 
   @override
   void didUpdateWidget(covariant _PopupMenu<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.route.items.length != widget.route.items.length ||
-        oldWidget.route.animation != widget.route.animation) {
-      _setOpacities();
+    if (oldWidget.route.animation != widget.route.animation) {
+      _disposeAnimations();
+      _createAnimations();
     }
   }
 
-  void _setOpacities() {
-    for (final CurvedAnimation opacity in _opacities) {
-      opacity.dispose();
-    }
-    final newOpacities = <CurvedAnimation>[];
-    final double unit =
-        1.0 /
-        (widget.route.items.length + 1.5); // 1.0 for the width and 0.5 for the last item's fade.
-    for (var i = 0; i < widget.route.items.length; i += 1) {
-      final double start = (i + 1) * unit;
-      final double end = clampDouble(start + 1.5 * unit, 0.0, 1.0);
-      final opacity = CurvedAnimation(parent: widget.route.animation!, curve: Interval(start, end));
-      newOpacities.add(opacity);
-    }
-    _opacities = newOpacities;
+  void _createAnimations() {
+    final Animation<double> parent = widget.route.animation!;
+    // An explicit AnimationStyle.curve takes over the growth: the route
+    // animation has already applied that curve to its value.
+    _grow = widget.route.popUpAnimationStyle?.curve == null &&
+            widget.route.popUpAnimationStyle?.reverseCurve == null
+        ? CurvedAnimation(
+            parent: parent,
+            curve: _kMenuGrowSpring,
+            reverseCurve: _kMenuShrinkSpring,
+          )
+        : null;
+    _reveal = CurvedAnimation(
+      parent: parent,
+      curve: const Interval(0.04, 0.45, curve: Curves.easeOutCubic),
+      reverseCurve: const Interval(0.5, 1.0, curve: Curves.easeIn),
+    );
+  }
+
+  void _disposeAnimations() {
+    _grow?.dispose();
+    _reveal?.dispose();
+    _grow = null;
+    _reveal = null;
   }
 
   @override
   void dispose() {
-    for (final CurvedAnimation opacity in _opacities) {
-      opacity.dispose();
-    }
+    _disposeAnimations();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final double unit =
-        1.0 /
-        (widget.route.items.length + 1.5); // 1.0 for the width and 0.5 for the last item's fade.
     final children = <Widget>[];
     final ThemeData theme = Theme.of(context);
     final PopupMenuThemeData popupMenuTheme = PopupMenuTheme.of(context);
@@ -749,7 +796,6 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
         : _PopupMenuDefaultsM2(context);
 
     for (var i = 0; i < widget.route.items.length; i += 1) {
-      final CurvedAnimation opacity = _opacities[i];
       Widget item = widget.route.items[i];
       if (widget.route.initialValue != null &&
           widget.route.items[i].represents(widget.route.initialValue)) {
@@ -760,14 +806,29 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
           onLayout: (Size size) {
             widget.route.itemSizes[i] = size;
           },
-          child: FadeTransition(key: widget.itemKeys[i], opacity: opacity, child: item),
+          // The key stays on the item itself, so scrolling the initial value
+          // into view keeps working without a per-item fade to hang it on.
+          child: KeyedSubtree(key: widget.itemKeys[i], child: item),
         ),
       );
     }
 
-    final opacity = CurveTween(curve: const Interval(0.0, 1.0 / 3.0));
-    final width = CurveTween(curve: Interval(0.0, unit));
-    final height = CurveTween(curve: Interval(0.0, unit * widget.route.items.length));
+    final ShapeBorder? shape = widget.route.shape ?? popupMenuTheme.shape ?? defaults.shape;
+    // Passed through as-is, so an unthemed menu keeps inheriting Material's own
+    // default surface.
+    final Color? color = widget.route.color ?? popupMenuTheme.color ?? defaults.color;
+    // The color the morphing card is painted with while the animation runs.
+    final Color fillColor =
+        color ?? (theme.useMaterial3 ? theme.colorScheme.surfaceContainer : theme.cardColor);
+    final double elevation =
+        widget.route.elevation ?? popupMenuTheme.elevation ?? defaults.elevation!;
+    final Color? shadowColor =
+        widget.route.shadowColor ?? popupMenuTheme.shadowColor ?? defaults.shadowColor;
+    final Color? surfaceTintColor =
+        widget.route.surfaceTintColor ??
+        popupMenuTheme.surfaceTintColor ??
+        defaults.surfaceTintColor;
+    final BorderRadius borderRadius = _menuBorderRadius(shape, Directionality.of(context));
 
     final Widget child = ConstrainedBox(
       constraints:
@@ -789,34 +850,404 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
       ),
     );
 
-    return AnimatedBuilder(
-      animation: widget.route.animation!,
-      builder: (BuildContext context, Widget? child) {
-        return FadeTransition(
-          opacity: opacity.animate(widget.route.animation!),
-          child: Material(
-            shape: widget.route.shape ?? popupMenuTheme.shape ?? defaults.shape,
-            color: widget.route.color ?? popupMenuTheme.color ?? defaults.color,
-            clipBehavior: widget.clipBehavior,
-            type: MaterialType.card,
-            elevation: widget.route.elevation ?? popupMenuTheme.elevation ?? defaults.elevation!,
-            shadowColor:
-                widget.route.shadowColor ?? popupMenuTheme.shadowColor ?? defaults.shadowColor,
-            surfaceTintColor:
-                widget.route.surfaceTintColor ??
-                popupMenuTheme.surfaceTintColor ??
-                defaults.surfaceTintColor,
-            child: Align(
-              alignment: AlignmentDirectional.topEnd,
-              widthFactor: width.evaluate(widget.route.animation!),
-              heightFactor: height.evaluate(widget.route.animation!),
-              child: child,
-            ),
-          ),
-        );
-      },
+    final Widget card = Material(
+      shape: shape,
+      color: color,
+      clipBehavior: widget.clipBehavior,
+      type: MaterialType.card,
+      elevation: elevation,
+      shadowColor: shadowColor,
+      surfaceTintColor: surfaceTintColor,
       child: child,
     );
+
+    return AnimatedBuilder(
+      animation: widget.route.animation!,
+      builder: (BuildContext context, Widget? card) {
+        final Animation<double> animation = widget.route.animation!;
+        return _PopupMenuSurface(
+          animation: animation,
+          grow: _grow ?? animation,
+          reveal: _reveal!.value.clamp(0.0, 1.0),
+          closing: animation.status == AnimationStatus.reverse,
+          color: fillColor,
+          shadowColor: shadowColor,
+          elevation: elevation,
+          borderRadius: borderRadius,
+          clipBehavior: widget.clipBehavior,
+          textDirection: Directionality.of(context),
+          child: card,
+        );
+      },
+      child: card,
+    );
+  }
+
+  /// The corner radius the morphing platter settles at. It falls back to the
+  /// radius [MaterialType.card] gives a menu that does not provide a shape.
+  static BorderRadius _menuBorderRadius(ShapeBorder? shape, TextDirection directionality) {
+    final BorderRadiusGeometry geometry = switch (shape) {
+      RoundedRectangleBorder(:final BorderRadius borderRadius) => borderRadius,
+      StadiumBorder() => const BorderRadius.all(Radius.circular(_kMenuWidthStep)),
+      null => const BorderRadius.all(Radius.circular(2.0)),
+      _ => BorderRadius.zero,
+    };
+    return geometry.resolve(directionality);
+  }
+}
+
+/// The menu card while the route animation runs.
+///
+/// The card grows out of its top-end corner - where a popup menu's anchor is -
+/// the way a HyperOS/iOS style menu leaves its button: the card's size is
+/// driven by a spring, its corner radius settles from a capsule to the menu's
+/// own radius, and its content fades in as it is revealed.
+///
+/// The spring mirrors FlClash's own popup menu, played over the shorter
+/// duration of this route; closing plays the mirrored spring.
+class _PopupMenuSurface extends SingleChildRenderObjectWidget {
+  const _PopupMenuSurface({
+    required this.animation,
+    required this.grow,
+    required this.reveal,
+    required this.closing,
+    required this.color,
+    required this.shadowColor,
+    required this.elevation,
+    required this.borderRadius,
+    required this.clipBehavior,
+    required this.textDirection,
+    super.child,
+  });
+
+  final Animation<double> animation;
+  final Animation<double> grow;
+  final double reveal;
+  final bool closing;
+  final Color color;
+  final Color? shadowColor;
+  final double elevation;
+  final BorderRadius borderRadius;
+  final Clip clipBehavior;
+  final TextDirection textDirection;
+
+  @override
+  _RenderPopupMenuSurface createRenderObject(BuildContext context) {
+    return _RenderPopupMenuSurface(
+      animation: animation,
+      grow: grow,
+      reveal: reveal,
+      closing: closing,
+      color: color,
+      shadowColor: shadowColor,
+      elevation: elevation,
+      borderRadius: borderRadius,
+      clipBehavior: clipBehavior,
+      textDirection: textDirection,
+    );
+  }
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderPopupMenuSurface renderObject) {
+    renderObject
+      ..animation = animation
+      ..grow = grow
+      ..reveal = reveal
+      ..closing = closing
+      ..color = color
+      ..shadowColor = shadowColor
+      ..elevation = elevation
+      ..borderRadius = borderRadius
+      ..clipBehavior = clipBehavior
+      ..textDirection = textDirection;
+  }
+}
+
+/// Grows and paints the menu card.
+///
+/// The box is sized to the card's size at the current point of the animation,
+/// so the route positions and grows the menu by its animated size, anchored at
+/// its top-end corner. The child is always laid out at the settled size and is
+/// scaled into the animated box while the animation runs; once the animation
+/// is complete the child is painted untouched, so the settled menu is exactly
+/// the widget tree that was built.
+class _RenderPopupMenuSurface extends RenderProxyBox {
+  _RenderPopupMenuSurface({
+    required Animation<double> animation,
+    required Animation<double> grow,
+    required double reveal,
+    required bool closing,
+    required Color color,
+    required Color? shadowColor,
+    required double elevation,
+    required BorderRadius borderRadius,
+    required Clip clipBehavior,
+    required TextDirection textDirection,
+  }) : _textDirection = textDirection,
+       _animation = animation,
+       _grow = grow,
+       _reveal = reveal,
+       _closing = closing,
+       _color = color,
+       _shadowColor = shadowColor,
+       _elevation = elevation,
+       _borderRadius = borderRadius,
+       _clipBehavior = clipBehavior;
+
+  double _reveal;
+
+  bool _closing;
+
+  Color _color;
+
+  Color? _shadowColor;
+
+  double _elevation;
+
+  BorderRadius _borderRadius;
+
+  Clip _clipBehavior;
+
+  TextDirection _textDirection;
+
+  Animation<double> _animation;
+
+  Animation<double> _grow;
+
+  /// The size the card settles at, i.e. the size of the child.
+  Size _settledSize = Size.zero;
+
+  set animation(Animation<double> value) {
+    if (value == _animation) {
+      return;
+    }
+    if (attached) {
+      _animation.removeListener(markNeedsLayout);
+      value.addListener(markNeedsLayout);
+    }
+    _animation = value;
+    markNeedsLayout();
+  }
+
+  set grow(Animation<double> value) {
+    if (value == _grow) {
+      return;
+    }
+    if (attached) {
+      _grow.removeListener(markNeedsLayout);
+      value.addListener(markNeedsLayout);
+    }
+    _grow = value;
+    markNeedsLayout();
+  }
+
+  set reveal(double value) {
+    if (value == _reveal) {
+      return;
+    }
+    _reveal = value;
+    markNeedsPaint();
+  }
+
+  set closing(bool value) {
+    if (value == _closing) {
+      return;
+    }
+    _closing = value;
+    markNeedsLayout();
+  }
+
+  set color(Color value) {
+    if (value == _color) {
+      return;
+    }
+    _color = value;
+    markNeedsPaint();
+  }
+
+  set shadowColor(Color? value) {
+    if (value == _shadowColor) {
+      return;
+    }
+    _shadowColor = value;
+    markNeedsPaint();
+  }
+
+  set elevation(double value) {
+    if (value == _elevation) {
+      return;
+    }
+    _elevation = value;
+    markNeedsPaint();
+  }
+
+  set borderRadius(BorderRadius value) {
+    if (value == _borderRadius) {
+      return;
+    }
+    _borderRadius = value;
+    markNeedsPaint();
+  }
+
+  set clipBehavior(Clip value) {
+    if (value == _clipBehavior) {
+      return;
+    }
+    _clipBehavior = value;
+    markNeedsPaint();
+  }
+
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) {
+      return;
+    }
+    _textDirection = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _animation.addListener(markNeedsLayout);
+    _grow.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    _animation.removeListener(markNeedsLayout);
+    _grow.removeListener(markNeedsLayout);
+    super.detach();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  /// How much of the settled card is present, from 0 to 1.
+  ///
+  /// The box is laid out at this size, so the route keeps positioning the menu
+  /// by its animated size while it grows away from its anchor. The spring's
+  /// overshoot is clipped here: a menu that briefly shrank back would make the
+  /// size jump around while the route lays it out.
+  double get _progress => _grow.value.clamp(0.0, 1.0);
+
+  /// Whether the morph has settled and the child can be painted untouched.
+  bool get _settled => _animation.isCompleted && !_closing;
+
+  Size _sizeFor(Size settled) => Size(settled.width * _progress, settled.height * _progress);
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final Size? childSize = child?.getDryLayout(constraints);
+    if (childSize == null) {
+      return constraints.smallest;
+    }
+    return constraints.constrain(_sizeFor(childSize));
+  }
+
+  @override
+  void performLayout() {
+    final RenderBox? child = this.child;
+    if (child == null) {
+      _settledSize = Size.zero;
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints, parentUsesSize: true);
+    _settledSize = child.size;
+    size = constraints.constrain(_sizeFor(child.size));
+  }
+
+  BorderRadius _radiusAt(double progress) {
+    final double t = progress.clamp(0.0, 1.0);
+    Radius mix(Radius settled) =>
+        Radius.circular(lerpDouble(settled.x, _kMenuPlatterRadius, 1 - t)!);
+    return BorderRadius.only(
+      topLeft: mix(_borderRadius.topLeft),
+      topRight: mix(_borderRadius.topRight),
+      bottomLeft: mix(_borderRadius.bottomLeft),
+      bottomRight: mix(_borderRadius.bottomRight),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final RenderBox? child = this.child;
+    if (child == null || size.isEmpty) {
+      return;
+    }
+    if (_settled) {
+      context.paintChild(child, offset);
+      return;
+    }
+
+    final Rect rect = Offset.zero & size;
+    final BorderRadius radiusAt = _radiusAt(_progress);
+    final RRect rounded = RRect.fromRectAndCorners(
+      rect,
+      topLeft: radiusAt.topLeft,
+      topRight: radiusAt.topRight,
+      bottomLeft: radiusAt.bottomLeft,
+      bottomRight: radiusAt.bottomRight,
+    );
+
+    final double alpha = _reveal.clamp(0.0, 1.0);
+    final Path shape = Path()..addRRect(rounded.shift(offset));
+    final Canvas canvas = context.canvas;
+
+    // The shadow rides with the growing card, so the settled card does not pop
+    // a hard shadow into view the moment its content becomes visible.
+    if (_elevation > 0.0) {
+      final Color base = _shadowColor ?? const Color(0xFF000000);
+      final List<BoxShadow> shadows =
+          kElevationToShadow[_elevation.round()] ?? kElevationToShadow[8]!;
+      for (final BoxShadow shadow in shadows) {
+        canvas.drawPath(
+          shape.shift(shadow.offset),
+          shadow.toPaint()..color = base.withValues(alpha: shadow.color.a * alpha),
+        );
+      }
+    }
+
+    canvas.drawPath(shape, Paint()..color = _color.withValues(alpha: _color.a * alpha));
+
+    if (alpha <= 0.0) {
+      return;
+    }
+
+    final Matrix4 transform = _contentTransform(rect);
+    void paintContent(PaintingContext context, Offset offset) {
+      context.pushOpacity(
+        offset,
+        Color.getAlphaFromOpacity(alpha),
+        (context, offset) => context.pushTransform(
+          needsCompositing,
+          offset,
+          transform,
+          (context, offset) => context.paintChild(child, offset),
+        ),
+      );
+    }
+
+    if (_clipBehavior == Clip.none) {
+      paintContent(context, offset);
+      return;
+    }
+    context.pushClipPath(needsCompositing, offset, rect, Path()..addRRect(rounded), paintContent);
+  }
+
+  /// Keeps the content pinned to the card's top-end corner while the card
+  /// grows, which is the corner the menu grows out of.
+  Matrix4 _contentTransform(Rect rect) {
+    final Size settled = _settledSize;
+    if (settled.width <= 0.0 || settled.height <= 0.0) {
+      return Matrix4.identity();
+    }
+    final double scale = math.min(rect.width / settled.width, rect.height / settled.height);
+    final double dx = switch (_textDirection) {
+      TextDirection.rtl => rect.left,
+      TextDirection.ltr => rect.right - settled.width * scale,
+    };
+    return Matrix4.translationValues(dx, rect.top, 0)..scaleByDouble(scale, scale, 1, 1);
   }
 }
 
