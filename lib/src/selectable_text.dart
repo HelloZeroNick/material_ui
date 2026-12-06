@@ -20,6 +20,8 @@ import 'adaptive_text_selection_toolbar.dart';
 import 'desktop_text_selection.dart';
 import 'magnifier.dart';
 import 'selection_handle.dart';
+import 'selection_menu.dart';
+import 'selection_platform.dart';
 import 'text_selection.dart';
 import 'theme.dart';
 
@@ -456,6 +458,11 @@ class SelectableText extends StatefulWidget {
     BuildContext context,
     EditableTextState editableTextState,
   ) {
+    // See TextField._defaultContextMenuBuilder: the OpenHarmony capsule toolbar
+    // needs the editable-text entry point in selection_menu.dart.
+    if (isOhosPlatform) {
+      return buildEditableTextSelectionMenu(context, editableTextState);
+    }
     return AdaptiveTextSelectionToolbar.editableText(editableTextState: editableTextState);
   }
 

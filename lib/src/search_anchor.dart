@@ -30,6 +30,8 @@ import 'material.dart';
 import 'material_localizations.dart';
 import 'material_state.dart';
 import 'search_bar_theme.dart';
+import 'selection_menu.dart';
+import 'selection_platform.dart';
 import 'search_view_theme.dart';
 import 'text_field.dart';
 import 'text_theme.dart';
@@ -1765,6 +1767,11 @@ class SearchBar extends StatefulWidget {
   ) {
     if (SystemContextMenu.isSupportedByField(editableTextState)) {
       return SystemContextMenu.editableText(editableTextState: editableTextState);
+    }
+    // See TextField._defaultContextMenuBuilder: the OpenHarmony capsule toolbar
+    // needs the editable-text entry point in selection_menu.dart.
+    if (isOhosPlatform) {
+      return buildEditableTextSelectionMenu(context, editableTextState);
     }
     return AdaptiveTextSelectionToolbar.editableText(editableTextState: editableTextState);
   }

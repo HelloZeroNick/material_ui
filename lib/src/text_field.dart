@@ -21,6 +21,8 @@ import 'adaptive_text_selection_toolbar.dart';
 import 'color_scheme.dart';
 import 'colors.dart';
 import 'debug.dart';
+import 'selection_menu.dart';
+import 'selection_platform.dart';
 import 'desktop_text_selection.dart';
 import 'selection_handle.dart';
 import 'input_decorator.dart';
@@ -941,6 +943,13 @@ class TextField extends StatefulWidget {
   ) {
     if (SystemContextMenu.isSupportedByField(editableTextState)) {
       return SystemContextMenu.editableText(editableTextState: editableTextState);
+    }
+    // On OpenHarmony the capsule toolbar replaces the Material one; the
+    // editable-text path has to go through selection_menu.dart explicitly
+    // because AdaptiveTextSelectionToolbar.editableText() carries no
+    // SelectableRegionState for the toolbar to anchor against.
+    if (isOhosPlatform) {
+      return buildEditableTextSelectionMenu(context, editableTextState);
     }
     return AdaptiveTextSelectionToolbar.editableText(editableTextState: editableTextState);
   }
