@@ -10,7 +10,8 @@ changelog: |
     value into view is unchanged.
   - On OpenHarmony the popup menu is now locked to one look: the ambient
     `PopupMenuTheme` and the `showMenu`/`PopupMenuButton` style arguments are
-    ignored. The menu always uses a 16px rounded card on `surfaceContainerLow`
+    ignored, unless the app asks for a background that is translucent or not one
+    of the theme's own surface colors - then the menu keeps the app's styling. The menu always uses a 16px rounded card on `surfaceContainerLow`
     at elevation 3 with a transparent surface tint and `Clip.antiAlias`. The
     menu only insets itself vertically by 4px, so items reach the card's side
     edges; every item is a 12px rounded button with a 4px/2px margin around it

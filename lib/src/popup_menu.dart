@@ -54,6 +54,10 @@ const double _kMenuScreenPadding = 8.0;
 
 // Locks the popup menu to one look on OpenHarmony, ignoring both the ambient
 // PopupMenuTheme and the arguments passed to showMenu/PopupMenuButton.
+//
+// The lock steps aside when the app asks for a background that is neither fully
+// opaque nor one of the theme's own surface colors: that means the app wants a
+// menu of its own (the player's translucent quality menu, for instance).
 const bool _kLockPopupMenuStyle = true;
 const double _kMenuLockedRadius = 16.0;
 const double _kMenuLockedElevation = 3.0;
@@ -70,6 +74,43 @@ const double _kMenuLockedItemRadius = 12.0;
 const double _kMenuLockedItemPadding = 12.0;
 const double _kMenuLockedFontSize = 14.0;
 const double _kMenuLockedIconSize = 20.0;
+
+/// Whether [color] is one of the theme's own surface colors, i.e. a color the
+/// app could have got from the theme rather than one it invented.
+bool _isThemeSurfaceColor(Color color, ThemeData theme) {
+  final ColorScheme colors = theme.colorScheme;
+  return <Color>{
+    colors.surface,
+    colors.surfaceDim,
+    colors.surfaceBright,
+    colors.surfaceContainerLowest,
+    colors.surfaceContainerLow,
+    colors.surfaceContainer,
+    colors.surfaceContainerHigh,
+    colors.surfaceContainerHighest,
+    colors.surfaceVariant,
+    colors.background,
+    colors.primaryContainer,
+    colors.secondaryContainer,
+    colors.tertiaryContainer,
+    colors.inverseSurface,
+    theme.cardColor,
+    theme.canvasColor,
+    theme.scaffoldBackgroundColor,
+  }.contains(color);
+}
+
+/// Whether the app asked for a background the locked style should leave alone.
+///
+/// A fully opaque color that the theme itself provides is not a customization:
+/// the menu stays locked. Anything else - a translucent color, or a color that
+/// is not one of the theme's surfaces - hands the menu back to the app.
+bool _customizedMenuColor(Color? color, ThemeData theme) {
+  if (color == null) {
+    return false;
+  }
+  return color.a != 1.0 || !_isThemeSurfaceColor(color, theme);
+}
 
 /// The label style every popup menu item uses on OpenHarmony, regardless of the
 /// app's theme: `labelLarge`, medium weight, 0.1 letter spacing.
@@ -455,6 +496,20 @@ class PopupMenuItem<T> extends PopupMenuEntry<T> {
       PopupMenuItemState<T, PopupMenuItem<T>>();
 }
 
+/// Publishes the menu's lock decision to its items, so an item and the card it
+/// sits in can never disagree about which style is in effect.
+class _PopupMenuLockScope extends InheritedWidget {
+  const _PopupMenuLockScope({required this.locked, required super.child});
+
+  final bool locked;
+
+  static bool isLocked(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_PopupMenuLockScope>()?.locked ?? false;
+
+  @override
+  bool updateShouldNotify(_PopupMenuLockScope oldWidget) => locked != oldWidget.locked;
+}
+
 /// Marks the item of a locked menu that is the selected one, so that item can
 /// paint its own selected surface.
 class _LockedSelectedItem extends InheritedWidget {
@@ -516,8 +571,7 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
     final PopupMenuThemeData defaults = theme.useMaterial3
         ? _PopupMenuDefaultsM3(context)
         : _PopupMenuDefaultsM2(context);
-    final bool locked =
-        _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
+    final bool locked = _PopupMenuLockScope.isLocked(context);
     final bool selected = locked && _lockedSelectionOf(context);
     final states = <WidgetState>{
       if (!widget.enabled) WidgetState.disabled,
@@ -890,8 +944,13 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
         : _PopupMenuDefaultsM2(context);
 
     // On OpenHarmony the menu is locked to one look: the app's theme and the
-    // per-call arguments are ignored, so every menu in every app matches.
-    final bool locked = _kLockPopupMenuStyle && defaultTargetPlatform == TargetPlatform.ohos;
+    // per-call arguments are ignored, so every menu in every app matches. A
+    // background the app invented (translucent, or not a theme surface) opts the
+    // menu back out of the locked style.
+    final bool locked =
+        _kLockPopupMenuStyle &&
+        defaultTargetPlatform == TargetPlatform.ohos &&
+        !_customizedMenuColor(widget.route.color ?? popupMenuTheme.color, theme);
     final int selectedIndex = !locked || widget.route.initialValue == null
         ? -1
         : widget.route.items.indexWhere(
@@ -900,6 +959,7 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
 
     for (var i = 0; i < widget.route.items.length; i += 1) {
       Widget item = widget.route.items[i];
+      item = _PopupMenuLockScope(locked: locked, child: item);
       if (locked) {
         // The locked style paints the selected surface on the item itself, so
         // the item only needs to know that it is the selected one.

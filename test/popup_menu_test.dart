@@ -638,13 +638,13 @@ void main() {
   testWidgets('Popup menu style is locked on OpenHarmony', (WidgetTester tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
     try {
-      // The app asks for a completely different menu; OpenHarmony ignores it.
+      // The app asks for a completely different menu, but only with colors the
+      // theme itself provides; OpenHarmony still ignores the rest of it.
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(
             useMaterial3: true,
             popupMenuTheme: const PopupMenuThemeData(
-              color: Color(0xFF00FF00),
               elevation: 12,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.all(Radius.circular(2)),
@@ -653,15 +653,18 @@ void main() {
             ),
           ),
           home: Scaffold(
-            body: Center(
-              child: PopupMenuButton<int>(
-                elevation: 20,
-                shape: const StadiumBorder(),
-                color: const Color(0xFFFF0000),
-                child: const Text('button'),
-                itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
-                  const PopupMenuItem<int>(value: 1, child: Text('One')),
-                ],
+            body: Builder(
+              builder: (BuildContext context) => Center(
+                child: PopupMenuButton<int>(
+                  elevation: 20,
+                  shape: const StadiumBorder(),
+                  // An opaque theme surface color: not a customization.
+                  color: Theme.of(context).colorScheme.surface,
+                  child: const Text('button'),
+                  itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+                    const PopupMenuItem<int>(value: 1, child: Text('One')),
+                  ],
+                ),
               ),
             ),
           ),
@@ -713,6 +716,95 @@ void main() {
           .style;
       expect(labelStyle?.fontSize, 14.0);
       expect(labelStyle?.fontWeight, FontWeight.w500);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('A custom translucent background opts out of the locked style', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: PopupMenuButton<int>(
+                // Like the player's quality menu: translucent, so the app means
+                // it and the locked style must step aside.
+                color: Colors.black.withValues(alpha: 0.8),
+                elevation: 20,
+                child: const Text('button'),
+                itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+                  const PopupMenuItem<int>(value: 1, child: Text('One')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('button'));
+      await tester.pumpAndSettle();
+
+      final Material card = tester.widget<Material>(
+        find.ancestor(of: find.text('One'), matching: find.byType(Material)).last,
+      );
+      expect(card.color, Colors.black.withValues(alpha: 0.8));
+      expect(card.elevation, 20.0);
+      // Not the locked 16px card shape.
+      expect(
+        card.shape,
+        isNot(
+          const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
+        ),
+      );
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('An opaque theme surface color keeps the locked style', (
+    WidgetTester tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
+    try {
+      late Color surfaceContainerLow;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (BuildContext context) {
+                surfaceContainerLow = Theme.of(context).colorScheme.surfaceContainerLow;
+                return Center(
+                  child: PopupMenuButton<int>(
+                    color: surfaceContainerLow,
+                    elevation: 20,
+                    child: const Text('button'),
+                    itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+                      const PopupMenuItem<int>(value: 1, child: Text('One')),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('button'));
+      await tester.pumpAndSettle();
+
+      final Material card = tester.widget<Material>(
+        find.ancestor(of: find.text('One'), matching: find.byType(Material)).last,
+      );
+      // Still locked: the app passed a color the theme itself provides.
+      expect(card.elevation, 3.0);
+      expect(
+        card.shape,
+        const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(16))),
+      );
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
