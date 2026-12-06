@@ -364,8 +364,12 @@ class OhosHandleMetrics {
 
   /// 手柄盒子宽度 = 横向热区宽度（原生 `2 * hotZone` = 28vp）；球与杆水平居中。
   ///
-  /// 小于 `kMinInteractiveDimension`(48)，SDK 会以盒子中心对称补足到 48，
-  /// 于是有效横向热区是 ±24（比原生的 ±14 更宽松，但不影响图形位置）。
+  /// 不要再改宽：锚点 `ballCenterX = width / 2` 跟着它走，盒子一变宽，图形整体
+  /// 横向偏移（试过补到 [kMinInteractiveDimension]，图形偏移 10vp，`SelectionArea`
+  /// 的端点断言直接挂掉）。
+  ///
+  /// 交互区靠 [OhosSelectionHandlePainter.hitTest] 在**盒子范围内**铺满到边
+  /// （±14vp，与原生热区一致），不再只认 2vp 的杆 —— 见那条注释。
   double get width => OhosSelectionTheme.handleHotZoneRadius * 2;
 
   /// 手柄盒子高度 = 行高 + 外侧热区。
@@ -488,47 +492,53 @@ class OhosSelectionHandlePainter extends CustomPainter {
   /// 双击选词时第二击经常正好落在刚弹出的手柄热区里，事件到不了下面的文本，
   /// 表现为「碰到手柄就无法再选择文本」。
   ///
-  /// `CustomPaint.hitTestSelf` 用本方法（painter 存在时缺省整盒返回 true，
-  /// 必须覆写）；命中后 tap / pan 各识别器照常加入竞技场，拖动手柄不受影响。
+  /// 但热区不能缩到只剩图形：杆只有 2vp 宽，手指横向偏 3vp 就落到下层文字上
+  /// （实测 dx=3 时 `hitHandle=false`），那时拖的是文本、手柄纹丝不动
+  /// （`handleMoved=0.0`）—— 这就是「杆拖不动」的真正原因。
+  ///
+  /// 所以按**原生热区**（`2 * hotZone` = 28vp，即盒子全宽）命中：
+  ///
+  /// - 球：以球心为中心、热区半径（14vp）为半径的圆；
+  /// - 杆：占盒子全宽、覆盖杆全长的竖条。
+  ///
+  /// 注意盒子不能再改宽（锚点跟着 `width / 2` 走），所以横向放宽到盒子边缘为止。
   @override
   bool? hitTest(Offset position) {
     final OhosHandleMetrics metrics = OhosHandleMetrics.forLineHeight(
       textLineHeight,
     );
     final double cx = metrics.ballCenterX;
+    final double hotRadius = OhosSelectionTheme.handleHotZoneRadius;
+
+    // 球：热区圆（比视觉外径大，手指容易点中）。
     final double ballCenterY = ballAbove
         ? metrics.startBallCenterY
         : metrics.endBallCenterY;
-    // 球：以视觉外径（描边外沿 = ballDiameter + strokeWidth）做圆内判定。
-    final double ballRadius = (metrics.ballDiameter + metrics.strokeWidth) / 2;
-    final Offset ballCenter = Offset(cx, ballCenterY);
-    if ((position - ballCenter).distance <= ballRadius) {
+    if ((position - Offset(cx, ballCenterY)).distance <= hotRadius) {
       return true;
     }
-    // 杆：折叠光标不画杆（输入框自己的光标负责），此时杆不参与命中。
-    if (drawBar) {
-      final double barTop = ballAbove
-          ? metrics.startBarTop
-          : metrics.endBarTop;
-      final double barBottom = ballAbove
-          ? metrics.startBarBottom
-          : metrics.endBarBottom;
-      final Rect bar = Rect.fromLTRB(
-        cx - metrics.strokeWidth / 2,
-        barTop,
-        cx + metrics.strokeWidth / 2,
-        barBottom,
-      );
-      // 杆是圆头的，端点用圆近似；中段用矩形放大判定。
-      if (bar.inflate(metrics.strokeWidth / 2).contains(position) &&
-          (bar.contains(position) ||
-              (position - bar.topCenter).distance <= metrics.strokeWidth / 2 ||
-              (position - bar.bottomCenter).distance <=
-                  metrics.strokeWidth / 2)) {
-        return true;
-      }
+
+    // 折叠光标不画杆（输入框自己画光标），此时杆不参与命中。
+    if (!drawBar) {
+      return false;
     }
-    return false;
+    // 杆：横向铺满盒子（±hotRadius），纵向覆盖杆全长并各外扩一点，
+    // 让「按住杆的上端/下端」也能抓到。
+    final double barTop = ballAbove
+        ? metrics.startBarTop
+        : metrics.endBarTop;
+    final double barBottom = ballAbove
+        ? metrics.startBarBottom
+        : metrics.endBarBottom;
+    // 纵向不外扩：杆本来就与文字行齐平，上下再扩会把盒子四角也吃进来，
+    // 那里必须让给下层文本（双击选词）。
+    final Rect barZone = Rect.fromLTRB(
+      cx - hotRadius,
+      barTop,
+      cx + hotRadius,
+      barBottom,
+    );
+    return barZone.contains(position);
   }
 }
 
