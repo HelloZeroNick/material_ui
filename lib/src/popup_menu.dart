@@ -57,15 +57,21 @@ const double _kMenuScreenPadding = 8.0;
 const bool _kLockPopupMenuStyle = true;
 const double _kMenuLockedRadius = 16.0;
 const double _kMenuLockedElevation = 3.0;
-const double _kMenuLockedMenuPadding = 4.0;
+// The menu's own padding, equal on all four sides.
+const double _kMenuLockedMenuPadding = 8.0;
+// Each item is a rounded button with a small gap around it, much smaller than
+// the menu's own padding so the items still read as one group.
+const EdgeInsets _kMenuLockedItemOuterPadding = EdgeInsets.symmetric(
+  horizontal: 4.0,
+  vertical: 2.0,
+);
+const double _kMenuLockedItemRadius = 12.0;
 const double _kMenuLockedItemPadding = 12.0;
-// Slightly larger than the reference so the menu reads comfortably on a phone.
-const double _kMenuLockedFontSize = 15.0;
-const double _kMenuLockedIconSize = 26.0;
+const double _kMenuLockedFontSize = 14.0;
+const double _kMenuLockedIconSize = 20.0;
 
 /// The label style every popup menu item uses on OpenHarmony, regardless of the
-/// app's theme: medium weight, 0.1 letter spacing, slightly larger than the
-/// Material default so the menu reads comfortably on a phone.
+/// app's theme: `labelLarge`, medium weight, 0.1 letter spacing.
 TextStyle _lockedMenuItemStyle(ThemeData theme, Set<WidgetState> states) {
   final ColorScheme colors = theme.colorScheme;
   final TextStyle style = (theme.textTheme.labelLarge ?? const TextStyle()).copyWith(
@@ -538,6 +544,34 @@ class PopupMenuItemState<T, W extends PopupMenuItem<T>> extends State<W> {
       );
     }
 
+    if (locked) {
+      // Each item is its own rounded button, inset from the menu's edge by a
+      // small margin so the items read as a group inside the card.
+      const BorderRadius radius = BorderRadius.all(Radius.circular(_kMenuLockedItemRadius));
+      return MergeSemantics(
+        child: buildSemantics(
+          child: Padding(
+            padding: _kMenuLockedItemOuterPadding,
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: radius,
+              child: InkWell(
+                onTap: widget.enabled ? handleTap : null,
+                canRequestFocus: widget.enabled,
+                borderRadius: radius,
+                mouseCursor: _EffectiveMouseCursor(widget.mouseCursor, popupMenuTheme.mouseCursor),
+                child: ListTileTheme.merge(
+                  contentPadding: EdgeInsets.zero,
+                  titleTextStyle: style,
+                  child: item,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return MergeSemantics(
       child: buildSemantics(
         child: InkWell(
@@ -881,7 +915,7 @@ class _PopupMenuState<T> extends State<_PopupMenu<T>> {
               popupMenuTheme.surfaceTintColor ??
               defaults.surfaceTintColor;
     final EdgeInsetsGeometry? menuPadding = locked
-        ? const EdgeInsets.symmetric(vertical: _kMenuLockedMenuPadding)
+        ? const EdgeInsets.all(_kMenuLockedMenuPadding)
         : widget.route.menuPadding ?? popupMenuTheme.menuPadding ?? defaults.menuPadding;
     final Clip clipBehavior = locked ? Clip.antiAlias : widget.clipBehavior;
     final BorderRadius borderRadius = _menuBorderRadius(shape, Directionality.of(context));

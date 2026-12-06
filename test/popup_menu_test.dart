@@ -685,7 +685,22 @@ void main() {
       final SingleChildScrollView scroll = tester.widget<SingleChildScrollView>(
         find.byType(SingleChildScrollView),
       );
-      expect(scroll.padding, const EdgeInsets.symmetric(vertical: 4.0));
+      // The menu's own padding is equal on all four sides.
+      expect(scroll.padding, const EdgeInsets.all(8.0));
+
+      // Each item is its own rounded button with a small margin around it.
+      final Iterable<Padding> itemPaddings = tester.widgetList<Padding>(
+        find.ancestor(of: find.text('One'), matching: find.byType(Padding)),
+      );
+      expect(
+        itemPaddings.map((Padding padding) => padding.padding),
+        contains(const EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0)),
+      );
+
+      final Material itemMaterial = tester.widget<Material>(
+        find.ancestor(of: find.text('One'), matching: find.byType(Material)).first,
+      );
+      expect(itemMaterial.borderRadius, const BorderRadius.all(Radius.circular(12.0)));
 
       // The label is slightly larger than the Material default.
       final TextStyle? labelStyle = tester
@@ -696,7 +711,7 @@ void main() {
             ).first,
           )
           .style;
-      expect(labelStyle?.fontSize, 15.0);
+      expect(labelStyle?.fontSize, 14.0);
       expect(labelStyle?.fontWeight, FontWeight.w500);
     } finally {
       debugDefaultTargetPlatformOverride = null;
