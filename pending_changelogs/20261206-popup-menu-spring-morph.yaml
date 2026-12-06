@@ -5,7 +5,6 @@ changelog: |
     spring (overshooting slightly before it settles), its corner radius settles
     from a capsule to the menu's own radius, and its content fades in as it is
     revealed. Closing plays the mirrored spring.
-  - The popup menu transition now runs over 500ms instead of 300ms.
   - Removed the per-item staggered fade; items now appear together with the
     card. `PopupMenu`'s item keys stay on the items, so scrolling the initial
     value into view is unchanged.

@@ -4571,7 +4571,7 @@ void main() {
       return 0.5 + 0.5 * (p < 0.0 ? 0.0 : p);
     }
 
-    final double curvedProgress = curved(100 / 500);
+    final double curvedProgress = curved(100 / 300);
     expect(
       menuSize(),
       within(distance: 0.1, from: Size(112.0 * curvedProgress, 160.0 * curvedProgress)),
@@ -4581,7 +4581,7 @@ void main() {
       const Duration(milliseconds: 100),
     ); // Advance the animation by 2/3 of its duration.
 
-    final double curvedLater = curved(200 / 500);
+    final double curvedLater = curved(200 / 300);
     expect(
       menuSize(),
       within(distance: 0.1, from: Size(112.0 * curvedLater, 160.0 * curvedLater)),
