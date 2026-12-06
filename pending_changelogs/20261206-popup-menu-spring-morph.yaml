@@ -1,9 +1,11 @@
 changelog: |
   - **BREAKING** `PopupMenu`/`PopupMenuButton` now morph their card out of the
     menu's anchor the way an iOS/HyperOS style menu leaves its button: the card
-    grows on a spring from the top-end corner, its corner radius settles from a
-    capsule to the menu's own radius, and its content fades in as it is revealed.
-    Closing plays the mirrored spring.
+    appears already half grown at its top-end corner, blooms to full size on a
+    spring (overshooting slightly before it settles), its corner radius settles
+    from a capsule to the menu's own radius, and its content fades in as it is
+    revealed. Closing plays the mirrored spring.
+  - The popup menu transition now runs over 500ms instead of 300ms.
   - Removed the per-item staggered fade; items now appear together with the
     card. `PopupMenu`'s item keys stay on the items, so scrolling the initial
     value into view is unchanged.

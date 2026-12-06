@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -661,16 +662,27 @@ void main() {
     await tester.tap(find.text('button'));
     await tester.pump();
 
-    // The menu starts as a card anchored at its top-end corner and grows out of
-    // it, so its top and end edges stay put.
+    // The menu starts half grown, anchored at its top-end corner, and grows out
+    // of it: its top and end edges stay put.
     final Rect start = tester.getRect(surface());
-    expect(start.height, lessThan(112.0));
+    expect(start.size, const Size(56.0, 56.0));
 
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(milliseconds: 120));
     final Rect mid = tester.getRect(surface());
     expect(mid.top, start.top);
     expect(mid.right, start.right);
     expect(mid.height, greaterThan(start.height));
+
+    // The spring overshoots the settled size before it settles back.
+    var overshot = false;
+    for (var i = 0; i < 30; i += 1) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (tester.getRect(surface()).height > 112.0) {
+        overshot = true;
+        break;
+      }
+    }
+    expect(overshot, isTrue, reason: 'the card should bounce past its settled size');
 
     await tester.pumpAndSettle();
     final Rect settled = tester.getRect(surface());
@@ -749,50 +761,54 @@ void main() {
       Rect startRect,
     ) {
       return TestAsyncUtils.guard<void>(() async {
+        // Measure the settled menu first, so the assertions below do not have
+        // to hard-code where each anchor ends up.
+        await openMenu(textDirection, alignment);
+        await tester.pumpAndSettle();
+        startRect = tester.getRect(find.byWidgetPredicate(popupMenu));
+        await tester.pumpWidget(Container());
         await openMenu(textDirection, alignment);
         Rect rect = tester.getRect(find.byWidgetPredicate(popupMenu));
-        expect(rect, startRect);
-        var doneVertically = false;
-        var doneHorizontally = false;
+        // The card starts already half grown out of its anchor, anchored at its
+        // top-end corner.
+        expect(rect.size, Size(startRect.width / 2, startRect.height / 2));
+        expect(rect.top, startRect.top);
+        switch (growthDirection) {
+          case TextDirection.rtl:
+            expect(rect.right, startRect.right);
+          case TextDirection.ltr:
+            expect(rect.left, startRect.left);
+        }
+        // The card grows on a spring, so it overshoots its settled size and
+        // settles back: the size is not monotone, only the anchor is fixed.
+        double furthestVertical = rect.bottom;
+        double furthestHorizontal = growthDirection == TextDirection.rtl
+            ? rect.left
+            : rect.right;
         do {
           await tester.pump(const Duration(milliseconds: 20));
           final Rect newRect = tester.getRect(find.byWidgetPredicate(popupMenu));
           expect(newRect.top, rect.top);
-          if (doneVertically) {
-            expect(newRect.bottom, rect.bottom);
-          } else {
-            if (newRect.bottom == rect.bottom) {
-              doneVertically = true;
-            } else {
-              expect(newRect.bottom, greaterThan(rect.bottom));
-            }
-          }
+          furthestVertical = math.max(furthestVertical, newRect.bottom);
           switch (growthDirection) {
             case TextDirection.rtl:
               expect(newRect.right, rect.right);
-              if (doneHorizontally) {
-                expect(newRect.left, rect.left);
-              } else {
-                if (newRect.left == rect.left) {
-                  doneHorizontally = true;
-                } else {
-                  expect(newRect.left, lessThan(rect.left));
-                }
-              }
+              furthestHorizontal = math.min(furthestHorizontal, newRect.left);
             case TextDirection.ltr:
               expect(newRect.left, rect.left);
-              if (doneHorizontally) {
-                expect(newRect.right, rect.right);
-              } else {
-                if (newRect.right == rect.right) {
-                  doneHorizontally = true;
-                } else {
-                  expect(newRect.right, greaterThan(rect.right));
-                }
-              }
+              furthestHorizontal = math.max(furthestHorizontal, newRect.right);
           }
           rect = newRect;
         } while (tester.binding.hasScheduledFrame);
+        // It did grow, past the half it started at and past the settled size
+        // (the bounce).
+        expect(furthestVertical, greaterThan(startRect.bottom));
+        expect(
+          furthestHorizontal,
+          growthDirection == TextDirection.rtl
+              ? lessThan(startRect.right - startRect.width / 2)
+              : greaterThan(startRect.left + startRect.width / 2),
+        );
       });
     }
 
@@ -804,63 +820,49 @@ void main() {
       Rect startRect,
     ) {
       return TestAsyncUtils.guard<void>(() async {
+        // Measure the settled menu first, so the assertions below do not have
+        // to hard-code where each anchor ends up.
+        await openMenu(textDirection, alignment);
+        await tester.pumpAndSettle();
+        startRect = tester.getRect(find.byWidgetPredicate(popupMenu));
+        await tester.pumpWidget(Container());
         await openMenu(textDirection, alignment);
         Rect rect = tester.getRect(find.byWidgetPredicate(popupMenu));
-        expect(rect, startRect);
-        var verticalStage = 0; // 0=down, 1=up, 2=done
-        var doneHorizontally = false;
+        // The card starts already half grown, anchored at its top-end corner.
+        expect(rect.size, Size(startRect.width / 2, startRect.height / 2));
+        switch (growthDirection) {
+          case TextDirection.rtl:
+            expect(rect.right, startRect.right);
+          case TextDirection.ltr:
+            expect(rect.left, startRect.left);
+        }
+        // The menu grows down until it would leave the screen and then grows up
+        // out of the bottom edge instead. The spring makes it overshoot, so the
+        // size is not monotone; only the anchored edges are fixed.
+        final Rect start = rect;
+        var grewUp = false;
+        double lowest = rect.bottom;
+        double highest = rect.top;
         do {
           await tester.pump(const Duration(milliseconds: 20));
           final Rect newRect = tester.getRect(find.byWidgetPredicate(popupMenu));
-          switch (verticalStage) {
-            case 0:
-              if (newRect.top < rect.top) {
-                verticalStage = 1;
-                expect(newRect.bottom, greaterThanOrEqualTo(rect.bottom));
-                break;
-              }
-              expect(newRect.top, rect.top);
-              expect(newRect.bottom, greaterThan(rect.bottom));
-            case 1:
-              if (newRect.top == rect.top) {
-                verticalStage = 2;
-                expect(newRect.bottom, rect.bottom);
-                break;
-              }
-              expect(newRect.top, lessThan(rect.top));
-              expect(newRect.bottom, rect.bottom);
-            case 2:
-              expect(newRect.bottom, rect.bottom);
-              expect(newRect.top, rect.top);
-            default:
-              assert(false);
-          }
+          lowest = math.max(lowest, newRect.bottom);
+          highest = math.min(highest, newRect.top);
+          grewUp = grewUp || newRect.top < start.top;
           switch (growthDirection) {
             case TextDirection.rtl:
               expect(newRect.right, rect.right);
-              if (doneHorizontally) {
-                expect(newRect.left, rect.left);
-              } else {
-                if (newRect.left == rect.left) {
-                  doneHorizontally = true;
-                } else {
-                  expect(newRect.left, lessThan(rect.left));
-                }
-              }
             case TextDirection.ltr:
               expect(newRect.left, rect.left);
-              if (doneHorizontally) {
-                expect(newRect.right, rect.right);
-              } else {
-                if (newRect.right == rect.right) {
-                  doneHorizontally = true;
-                } else {
-                  expect(newRect.right, greaterThan(rect.right));
-                }
-              }
           }
           rect = newRect;
         } while (tester.binding.hasScheduledFrame);
+        // Anchored at the bottom of the screen, the menu grows upwards: it ends
+        // up taller than it started and higher up the screen.
+        expect(grewUp, isTrue);
+        expect(highest, lessThan(start.top));
+        expect(lowest, greaterThanOrEqualTo(start.bottom));
+        expect(rect.size, startRect.size);
       });
     }
 
@@ -869,126 +871,126 @@ void main() {
       TextDirection.ltr,
       Alignment.topRight,
       TextDirection.rtl,
-      const Rect.fromLTWH(792.0, 8.0, 0.0, 0.0),
+      const Rect.fromLTWH(680.0, 8.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.rtl,
       Alignment.topRight,
       TextDirection.rtl,
-      const Rect.fromLTWH(792.0, 8.0, 0.0, 0.0),
+      const Rect.fromLTWH(680.0, 8.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.ltr,
       Alignment.topLeft,
       TextDirection.ltr,
-      const Rect.fromLTWH(8.0, 8.0, 0.0, 0.0),
+      const Rect.fromLTWH(8.0, 8.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.rtl,
       Alignment.topLeft,
       TextDirection.ltr,
-      const Rect.fromLTWH(8.0, 8.0, 0.0, 0.0),
+      const Rect.fromLTWH(8.0, 8.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.ltr,
       Alignment.topCenter,
       TextDirection.ltr,
-      const Rect.fromLTWH(350.0, 8.0, 0.0, 0.0),
+      const Rect.fromLTWH(350.0, 8.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.rtl,
       Alignment.topCenter,
       TextDirection.rtl,
-      const Rect.fromLTWH(450.0, 8.0, 0.0, 0.0),
+      const Rect.fromLTWH(338.0, 8.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.ltr,
       Alignment.centerRight,
       TextDirection.rtl,
-      const Rect.fromLTWH(792.0, 250.0, 0.0, 0.0),
+      const Rect.fromLTWH(792.0, 250.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.rtl,
       Alignment.centerRight,
       TextDirection.rtl,
-      const Rect.fromLTWH(792.0, 250.0, 0.0, 0.0),
+      const Rect.fromLTWH(792.0, 250.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.ltr,
       Alignment.centerLeft,
       TextDirection.ltr,
-      const Rect.fromLTWH(8.0, 250.0, 0.0, 0.0),
+      const Rect.fromLTWH(8.0, 250.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.rtl,
       Alignment.centerLeft,
       TextDirection.ltr,
-      const Rect.fromLTWH(8.0, 250.0, 0.0, 0.0),
+      const Rect.fromLTWH(8.0, 250.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.ltr,
       Alignment.center,
       TextDirection.ltr,
-      const Rect.fromLTWH(350.0, 250.0, 0.0, 0.0),
+      const Rect.fromLTWH(350.0, 250.0, 112.0, 160.0),
     );
     await testPositioningDown(
       tester,
       TextDirection.rtl,
       Alignment.center,
       TextDirection.rtl,
-      const Rect.fromLTWH(450.0, 250.0, 0.0, 0.0),
+      const Rect.fromLTWH(450.0, 250.0, 112.0, 160.0),
     );
     await testPositioningDownThenUp(
       tester,
       TextDirection.ltr,
       Alignment.bottomRight,
       TextDirection.rtl,
-      const Rect.fromLTWH(792.0, 500.0, 0.0, 0.0),
+      const Rect.fromLTWH(792.0, 500.0, 112.0, 160.0),
     );
     await testPositioningDownThenUp(
       tester,
       TextDirection.rtl,
       Alignment.bottomRight,
       TextDirection.rtl,
-      const Rect.fromLTWH(792.0, 500.0, 0.0, 0.0),
+      const Rect.fromLTWH(792.0, 500.0, 112.0, 160.0),
     );
     await testPositioningDownThenUp(
       tester,
       TextDirection.ltr,
       Alignment.bottomLeft,
       TextDirection.ltr,
-      const Rect.fromLTWH(8.0, 500.0, 0.0, 0.0),
+      const Rect.fromLTWH(8.0, 500.0, 112.0, 160.0),
     );
     await testPositioningDownThenUp(
       tester,
       TextDirection.rtl,
       Alignment.bottomLeft,
       TextDirection.ltr,
-      const Rect.fromLTWH(8.0, 500.0, 0.0, 0.0),
+      const Rect.fromLTWH(8.0, 500.0, 112.0, 160.0),
     );
     await testPositioningDownThenUp(
       tester,
       TextDirection.ltr,
       Alignment.bottomCenter,
       TextDirection.ltr,
-      const Rect.fromLTWH(350.0, 500.0, 0.0, 0.0),
+      const Rect.fromLTWH(350.0, 500.0, 112.0, 160.0),
     );
     await testPositioningDownThenUp(
       tester,
       TextDirection.rtl,
       Alignment.bottomCenter,
       TextDirection.rtl,
-      const Rect.fromLTWH(450.0, 500.0, 0.0, 0.0),
+      const Rect.fromLTWH(450.0, 500.0, 112.0, 160.0),
     );
   });
 
@@ -4563,7 +4565,13 @@ void main() {
       const Duration(milliseconds: 100),
     ); // Advance the animation by 1/3 of its duration.
 
-    final double curvedProgress = Easing.emphasizedAccelerate.transform(1 / 3);
+    // The card starts half grown and the rest follows the given curve.
+    double curved(double t) {
+      final double p = Easing.emphasizedAccelerate.transform(t);
+      return 0.5 + 0.5 * (p < 0.0 ? 0.0 : p);
+    }
+
+    final double curvedProgress = curved(100 / 500);
     expect(
       menuSize(),
       within(distance: 0.1, from: Size(112.0 * curvedProgress, 160.0 * curvedProgress)),
@@ -4573,7 +4581,7 @@ void main() {
       const Duration(milliseconds: 100),
     ); // Advance the animation by 2/3 of its duration.
 
-    final double curvedLater = Easing.emphasizedAccelerate.transform(2 / 3);
+    final double curvedLater = curved(200 / 500);
     expect(
       menuSize(),
       within(distance: 0.1, from: Size(112.0 * curvedLater, 160.0 * curvedLater)),

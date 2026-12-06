@@ -44,7 +44,7 @@ part 'generated/popup_menu_defaults_m3.g.dart';
 // void setState(VoidCallback fn) { }
 // enum Menu { itemOne, itemTwo, itemThree, itemFour }
 
-const Duration _kMenuDuration = Duration(milliseconds: 300);
+const Duration _kMenuDuration = Duration(milliseconds: 500);
 const double _kMenuCloseIntervalEnd = 2.0 / 3.0;
 const double _kMenuDividerHeight = 16.0;
 const double _kMenuMaxWidth = 5.0 * _kMenuWidthStep;
@@ -52,7 +52,10 @@ const double _kMenuMinWidth = 2.0 * _kMenuWidthStep;
 const double _kMenuWidthStep = 56.0;
 const double _kMenuScreenPadding = 8.0;
 
-// The morphing menu card.
+// The morphing menu card. It appears already half grown instead of as a point,
+// which reads as a menu blooming out of its anchor rather than a zoom from
+// nothing.
+const double _kMenuStartScale = 0.5;
 const double _kMenuPlatterHeight = 48.0;
 const double _kMenuPlatterRadius = _kMenuPlatterHeight / 2;
 
@@ -1122,13 +1125,16 @@ class _RenderPopupMenuSurface extends RenderProxyBox {
   @override
   bool get alwaysNeedsCompositing => child != null;
 
-  /// How much of the settled card is present, from 0 to 1.
+  /// How much of the settled card is present, from [_kMenuStartScale] to 1.
   ///
   /// The box is laid out at this size, so the route keeps positioning the menu
   /// by its animated size while it grows away from its anchor. The spring's
-  /// overshoot is clipped here: a menu that briefly shrank back would make the
-  /// size jump around while the route lays it out.
-  double get _progress => _grow.value.clamp(0.0, 1.0);
+  /// overshoot is kept: the card grows slightly past its settled size and
+  /// settles back, which is the bounce the reference menu has.
+  double get _progress {
+    final double t = _grow.value;
+    return _kMenuStartScale + (1.0 - _kMenuStartScale) * (t < 0.0 ? 0.0 : t);
+  }
 
   /// Whether the morph has settled and the child can be painted untouched.
   bool get _settled => _animation.isCompleted && !_closing;
@@ -1158,7 +1164,9 @@ class _RenderPopupMenuSurface extends RenderProxyBox {
   }
 
   BorderRadius _radiusAt(double progress) {
-    final double t = progress.clamp(0.0, 1.0);
+    // Map the card's scale back onto 0..1 so the corner radius settles exactly
+    // when the card does.
+    final double t = ((progress - _kMenuStartScale) / (1.0 - _kMenuStartScale)).clamp(0.0, 1.0);
     Radius mix(Radius settled) =>
         Radius.circular(lerpDouble(settled.x, _kMenuPlatterRadius, 1 - t)!);
     return BorderRadius.only(
