@@ -1,0 +1,12 @@
+changelog: |
+  - 修复拖动鸿蒙选区手柄时的两处真机问题。
+  - 拖到初始视口以外（选区变化、Overlay 重建、所在组件被回收）时，手柄可能在拖动
+    途中被移除。按下时的命中结果被缓存，后续 move/up 仍会派发到已卸载的 State，
+    `context.findRenderObject()` 于是抛「This widget has been unmounted, so the
+    State no longer has a context」，拖动随之中断。现在四个指针回调和
+    `_renderView` 都先判断 `mounted`，卸载后的残余事件直接忽略。
+  - 拖动落点原本复用了双击选词用的 `_clampToTextRow`，它把纵向坐标钉在**首行**
+    中线：手指一离开手柄往下走，端点就被吸回第一行，表现为一拖就整段被选中，端点
+    越过另一端时选区还会反向、手柄左右互换。拖动改用 `_clampToEditableRect`，只把
+    落点夹进可编辑区域矩形，端点跟手走到手指所在行；双击选词仍用原来的首行投影。
+version: patch

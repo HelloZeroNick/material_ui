@@ -644,6 +644,13 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   bool _dragBase = false;
 
   void _handlePointerDown(PointerDownEvent event) {
+    // 手柄可能在拖动途中被移除（选区变化、Overlay 重建、所在组件销毁）。
+    // 按下时的命中结果被缓存，后续 move/up 仍会派发到这个**已卸载**的 State，
+    // 这里必须挡住：否则 `context.findRenderObject()` 会抛
+    // 「This widget has been unmounted, so the State no longer has a context」。
+    if (!mounted) {
+      return;
+    }
     final Duration? lastTime = _lastDownTime;
     final Offset? lastPosition = _lastDownPosition;
     final bool isSecondTap;
@@ -666,7 +673,7 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   }
 
   void _handlePointerMove(PointerMoveEvent event) {
-    if (event.pointer != _pointer) {
+    if (!mounted || event.pointer != _pointer) {
       return;
     }
     final Offset? down = _downPosition;
@@ -686,7 +693,7 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   }
 
   void _handlePointerUp(PointerUpEvent event) {
-    if (event.pointer != _pointer) {
+    if (!mounted || event.pointer != _pointer) {
       return;
     }
     final Offset? down = _downPosition;
@@ -714,7 +721,7 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   }
 
   void _handlePointerCancel(PointerCancelEvent event) {
-    if (event.pointer != _pointer) {
+    if (!mounted || event.pointer != _pointer) {
       return;
     }
     _pointer = null;
@@ -766,8 +773,10 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
     if (endpoints.length < 2) {
       return;
     }
-    // 落点可能滑到文字行之外，先投影回行内，位置才算得准。
-    final Offset clamped = _clampToTextRow(editable, globalPosition);
+    // 落点可能滑到文字行之外（拖到首/末行之外、拖出视口），夹回可编辑区域。
+    // 不能夹到「首行中线」：那是双击选词的投影（球心挂在行外），拖动时会把端点
+    // 钉在第一行，手指往下一拖就整段被选中、还会反向。
+    final Offset clamped = _clampToEditableRect(editable, globalPosition);
     // `selectPositionAt` 以 (from, to) 设定两端：被拖的一端用落点，另一端保持原位。
     final Offset basePoint = _dragBase
         ? clamped
@@ -812,6 +821,24 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   /// 文本位置，点落在行外（尤其超出 `RenderEditable` 的矩形）时算出来的词不可靠，
   /// 常常选不出词。所以把纵向坐标换成**首行文字的中线**，横向保持不变 ——
   /// 这样选出来的词正是手指所指的那一列。
+  /// 把落点夹进可编辑文本的矩形内（x、y 都夹），用于**拖动手柄**。
+  ///
+  /// 不要复用 [_clampToTextRow]：那把 y 固定到**首行**中线（双击选词专用，
+  /// 球心挂在行外需要投影回文字行）。拖动时若把 y 钉在首行，手指往下一拖端点
+  /// 就跳回第一行 —— 表现为「一拖就整段被选中」，端点越过另一端还会让选区反向。
+  Offset _clampToEditableRect(RenderEditable editable, Offset globalPosition) {
+    final Offset origin = editable.localToGlobal(Offset.zero);
+    final Rect rect = origin & editable.size;
+    // 贴着边缘算内侧：点正好落在边线上时 offset 解析会跳到相邻行。
+    const double inset = 0.5;
+    final double top = rect.top + inset;
+    final double bottom = math.max(top, rect.bottom - inset);
+    return Offset(
+      globalPosition.dx.clamp(rect.left, rect.right),
+      globalPosition.dy.clamp(top, bottom),
+    );
+  }
+
   Offset _clampToTextRow(RenderEditable editable, Offset globalPosition) {
     final Offset origin = editable.localToGlobal(Offset.zero);
     final Rect rect = origin & editable.size;
@@ -870,6 +897,9 @@ class _HandleTapRelayState extends State<_HandleTapRelay> {
   /// 不是可命中节点，但它的 `child` 是整棵树的根，从那里往下能搜到页面里的
   /// `RenderEditable`。
   RenderObject? get _renderView {
+    if (!mounted) {
+      return null;
+    }
     final RenderObject? renderObject = context.findRenderObject();
     RenderObject? current = renderObject;
     while (current != null && current.parent != null) {
