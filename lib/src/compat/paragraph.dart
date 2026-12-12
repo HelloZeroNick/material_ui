@@ -2011,20 +2011,6 @@ class _SelectableFragment
     Offset globalPosition, {
     required bool isEnd,
   }) {
-    // 本片段此刻是否正持有这条边（= 上一帧的端点就在本段里）。
-    //
-    // 跨段拖选时 SDK 的 delegate 先从「当前持有端点的段落」开始派发，遇到
-    // next/previous 才顺次摊派给相邻段落。所以「本来就有端点」的段落就是这条边
-    // 的真正归属者，被摊派到的段落没有端点。用它区分「贴着手指」与「被摊派」，
-    // 比按坐标距离猜更可靠：手指纵向拖出文本块多远，归属者都仍是归属者。
-    final bool heldEdge = isEnd
-        ? _textSelectionEnd != null
-        : _textSelectionStart != null;
-    // 另一端也在本段里：本次拖拽是从本段内部拉出去的（单段落里的鼠标/长按
-    // 拖选用例，第一帧端点就已经在块外，但它仍然是这条边的归属者）。
-    final bool anchorInBlock = isEnd
-        ? _textSelectionStart != null
-        : _textSelectionEnd != null;
     _setSelectionPosition(null, isEnd: isEnd);
     final Matrix4 transform = paragraph.getTransformTo(null)..invert();
     final Offset localPosition = MatrixUtils.transformPoint(
@@ -2036,9 +2022,7 @@ class _SelectableFragment
     }
     // 只有「本段该管的那一份」事件才按手指 x 定位；被摊派来的坐标要退回 SDK 的
     // 吸附行为，否则本段会从别的段落的横坐标开始选（见 [_isEventForThisBlock]）。
-    final bool ownsEdge =
-        heldEdge || anchorInBlock || _isEventForThisBlock(localPosition);
-    final Offset adjustedOffset = ownsEdge
+    final Offset adjustedOffset = _isEventForThisBlock(localPosition)
         ? _adjustDragOffsetKeepX(localPosition)
         : SelectionUtils.adjustDragOffset(
             _rect,
@@ -2057,7 +2041,8 @@ class _SelectableFragment
     // 的高亮多出半格、并且让「只管往前选到第二行」看起来像选上了第 1 行。
     // 只在端点，且**纵向越界**（= 拖出了块外）时收，行内正常拖选不受影响。
     // 换行修剪是「贴着手指」的修正，只对真正属于本段的事件做。
-    if (ownsEdge && _isVerticallyOutside(localPosition)) {
+    if (_isEventForThisBlock(localPosition) &&
+        _isVerticallyOutside(localPosition)) {
       position = _trimTrailingLineBreak(position, isEnd: isEnd);
     }
 
