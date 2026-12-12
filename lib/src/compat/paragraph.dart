@@ -2020,7 +2020,15 @@ class _SelectableFragment
     if (_rect.isEmpty) {
       return SelectionUtils.getResultBasedOnRect(_rect, localPosition);
     }
-    final Offset adjustedOffset = _adjustDragOffsetKeepX(localPosition);
+    // 只有「本段该管的那一份」事件才按手指 x 定位；被摊派来的坐标要退回 SDK 的
+    // 吸附行为，否则本段会从别的段落的横坐标开始选（见 [_isEventForThisBlock]）。
+    final Offset adjustedOffset = _isEventForThisBlock(localPosition)
+        ? _adjustDragOffsetKeepX(localPosition)
+        : SelectionUtils.adjustDragOffset(
+            _rect,
+            localPosition,
+            direction: paragraph.textDirection,
+          );
 
     // affinity 保持引擎给的值：绘制位置在 _getSelectionGeometry 里按
     // 「视觉首/尾」统一修正，避免改写已存端点影响 _clampTextPosition /
@@ -2032,7 +2040,9 @@ class _SelectableFragment
     // 就把端点收回到换行符之前：换行符本身没有可见字形，把它算进选区只会让上一行
     // 的高亮多出半格、并且让「只管往前选到第二行」看起来像选上了第 1 行。
     // 只在端点，且**纵向越界**（= 拖出了块外）时收，行内正常拖选不受影响。
-    if (_isVerticallyOutside(localPosition)) {
+    // 换行修剪是「贴着手指」的修正，只对真正属于本段的事件做。
+    if (_isEventForThisBlock(localPosition) &&
+        _isVerticallyOutside(localPosition)) {
       position = _trimTrailingLineBreak(position, isEnd: isEnd);
     }
 
@@ -2077,6 +2087,38 @@ class _SelectableFragment
   /// [point] 是否纵向拖出了本片段（用于只在越界时做换行修剪）。
   bool _isVerticallyOutside(Offset point) =>
       point.dy < _rect.top || point.dy > _rect.bottom;
+
+  /// 这条边事件是不是「本段该管的那一份」。
+  ///
+  /// ## 为什么需要判断归属
+  ///
+  /// 跨段拖选时，SDK 的 `MultiSelectableSelectionContainerDelegate._initSelection`
+  /// 与 `_adjustSelection`（widgets/selectable_region.dart）会拿**同一个指针
+  /// 坐标**沿段落链逐个派发，直到找到真正持有这条边的段落：
+  ///
+  ///     final childResult = dispatchSelectionEventToChild(selectables[index], event);
+  ///
+  /// 于是那个坐标会先落到沿途每个段落上。对「不该管」的段落，它在纵向是越界的，
+  /// 但 `_adjustDragOffsetKeepX` 只夹 dy、**保留 dx**，于是这些段落会从
+  /// 「首段起选字符的那个 x」开始选 —— 正是
+  /// **「首行从第 x 个字符起选，则每段都缺 x 个字符」**，末段同样少 x 个。
+  ///
+  /// ## 判据
+  ///
+  /// 指针**确实落在本段附近**（含半行余量）时，保留 dx 才等于「按手指定位」；
+  /// 跨段摊派来的坐标通常差着整段高度，远超这个余量。
+  ///
+  /// 余量取半行：手指刚从行框上/下沿滑出去一两个像素时仍算本段，那种情形正是
+  /// `_adjustDragOffsetKeepX` 想修的「纵向拖出文本块」。
+  bool _isEventForThisBlock(Offset point) {
+    final double dy = point.dy;
+    if (dy >= _rect.top && dy <= _rect.bottom) {
+      return true;
+    }
+    final double slack =
+        math.max(paragraph._textPainter.preferredLineHeight / 2, 1.0);
+    return dy >= _rect.top - slack && dy <= _rect.bottom + slack;
+  }
 
   /// 若 [position] 恰好落在「换行符之后」（= 下一行行首），把端点收回换行符之前。
   ///
