@@ -14,7 +14,6 @@ import 'adaptive_text_selection_toolbar.dart';
 import 'debug.dart';
 import 'desktop_text_selection.dart';
 import 'magnifier.dart';
-import 'selection_autoscroll.dart';
 import 'selection_edge_clamp.dart';
 import 'selection_haptics.dart';
 import 'selection_handle.dart';
@@ -216,17 +215,9 @@ class SelectionAreaState extends State<SelectionArea> {
         // content cannot be scrolled at all. This guard drives the scroll
         // alongside instead of competing for the gesture
         // (selection_scroll_guard.dart).
-        // Dragging a long-press selection past the top/bottom of the viewport
-        // has to keep scrolling, otherwise the selection is limited to what is
-        // currently on screen. The framework implements no auto-scroll at all
-        // (selectable_region.dart only moves the endpoint to the finger), so
-        // drive the scroll alongside the gesture (selection_autoscroll.dart).
-        child: VerticalSelectionAutoScrollGuard(
-          enabled: isOhosPlatform,
-          child: HorizontalScrollPriorityGuard(
-            enabled: isOhosPlatform && hasHorizontalScrollableAncestor(context),
-            child: widget.child,
-          ),
+        child: HorizontalScrollPriorityGuard(
+          enabled: isOhosPlatform && hasHorizontalScrollableAncestor(context),
+          child: widget.child,
         ),
       ),
     );
