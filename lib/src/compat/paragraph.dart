@@ -2021,8 +2021,9 @@ class _SelectableFragment
       return SelectionUtils.getResultBasedOnRect(_rect, localPosition);
     }
     // 只有「本段该管的那一份」事件才按手指 x 定位；被摊派来的坐标要退回 SDK 的
-    // 吸附行为，否则本段会从别的段落的横坐标开始选（见 [_isEventForThisBlock]）。
-    final Offset adjustedOffset = _isEventForThisBlock(localPosition)
+    // 吸附行为，否则本段会从别的段落的横坐标开始选（见 [_ownsEdge]）。
+    final bool ownsEdge = _ownsEdge(globalPosition, localPosition);
+    final Offset adjustedOffset = ownsEdge
         ? _adjustDragOffsetKeepX(localPosition)
         : SelectionUtils.adjustDragOffset(
             _rect,
@@ -2041,8 +2042,7 @@ class _SelectableFragment
     // 的高亮多出半格、并且让「只管往前选到第二行」看起来像选上了第 1 行。
     // 只在端点，且**纵向越界**（= 拖出了块外）时收，行内正常拖选不受影响。
     // 换行修剪是「贴着手指」的修正，只对真正属于本段的事件做。
-    if (_isEventForThisBlock(localPosition) &&
-        _isVerticallyOutside(localPosition)) {
+    if (ownsEdge && _isVerticallyOutside(localPosition)) {
       position = _trimTrailingLineBreak(position, isEnd: isEnd);
     }
 
@@ -2087,6 +2087,74 @@ class _SelectableFragment
   /// [point] 是否纵向拖出了本片段（用于只在越界时做换行修剪）。
   bool _isVerticallyOutside(Offset point) =>
       point.dy < _rect.top || point.dy > _rect.bottom;
+
+  /// 这条边事件是否属于本段：**离指针最近的可选段落**才拥有这条边。
+  ///
+  /// 用「离指针最近」而不是「坐标落在本段 ± 半行内」，是因为半行余量只覆盖
+  /// 「手指刚滑出行框」，真实的纵向拖出必然超过半行，会把归属者误判成被摊派者，
+  /// 端点退回 `SelectionUtils.adjustDragOffset` 的角点吸附（= 往前/往后全选）。
+  ///
+  /// 也不能只看「本段上一帧是否持有端点」：段落会先当端点归属者、再被摊派，
+  /// 陈旧端点会让中间段落误判成归属者（表现为「各段在手指跨过段界处丢选择」）。
+  ///
+  /// 「离指针最近」在这两种情形下都成立：
+  ///
+  /// - 指针拖出整块文本 → 指针方向上紧邻的那一段最近，仍按手指 x 定位；
+  /// - 指针沿途摊派到的段落 → 总有一段离指针更近（真正持有端点的那段）。
+  ///
+  /// 只比较**纵向**距离：跨段落摊派只发生在纵向，横向由 `EdgeClampingSelectionScope`
+  /// 处理。也只在指针纵向越出本段时才遍历，行内拖选不走这里。
+  bool _ownsEdge(Offset globalPosition, Offset localPosition) {
+    if (_isEventForThisBlock(localPosition)) {
+      return true;
+    }
+    final double myGap = _verticalGap(
+      globalPosition,
+      paragraph.localToGlobal(Offset.zero) & paragraph.size,
+    );
+    if (myGap <= 0) {
+      return true;
+    }
+    RenderObject? root = paragraph;
+    while (root!.parent != null) {
+      root = root.parent;
+    }
+    bool foundCloser = false;
+    void visit(RenderObject node) {
+      if (foundCloser) {
+        return;
+      }
+      if (node is RenderParagraph &&
+          node != paragraph &&
+          node.attached &&
+          node.hasSize &&
+          // 可选段落才参与比较：非可选文本没有 registrar，不该影响归属。
+          node.registrar != null &&
+          _verticalGap(
+                globalPosition,
+                node.localToGlobal(Offset.zero) & node.size,
+              ) <
+              myGap - 0.5) {
+        foundCloser = true;
+        return;
+      }
+      node.visitChildren(visit);
+    }
+
+    visit(root);
+    return !foundCloser;
+  }
+
+  /// [point] 到 [rect] 的纵向距离（在矩形内为 0）。
+  static double _verticalGap(Offset point, Rect rect) {
+    if (point.dy < rect.top) {
+      return rect.top - point.dy;
+    }
+    if (point.dy > rect.bottom) {
+      return point.dy - rect.bottom;
+    }
+    return 0;
+  }
 
   /// 这条边事件是不是「本段该管的那一份」。
   ///

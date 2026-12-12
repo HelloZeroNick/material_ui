@@ -171,6 +171,98 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('逐帧前向拖选（真机式多次 move）：中间各段仍整段选中', (WidgetTester tester) async {
+    final List<RenderParagraph> paragraphs = await pumpParagraphs(tester);
+    final TestGesture gesture = await tester.startGesture(
+      _positionAt(paragraphs[0], 5),
+      kind: PointerDeviceKind.touch,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    // 真机上 pointer move 是逐帧的：段落会先当端点归属者、再被摊派。归属判断
+    // 若依赖「上一帧端点在本段」，就会把「刚当过归属者」的段落误判成归属者。
+    for (final (int, int) step in <(int, int)>[
+      (0, 8), (1, 5), (1, 12), (2, 5), (2, 13), (3, 4), (3, 12),
+    ]) {
+      await gesture.moveTo(_positionAt(paragraphs[step.$1], step.$2));
+      await tester.pump();
+    }
+    expect(_selectionOf(paragraphs[1]), (0, _lines[1].length));
+    expect(_selectionOf(paragraphs[2]), (0, _lines[2].length));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('拖到所有段落下方（手指离开文本块）：中间各段仍整段选中', (WidgetTester tester) async {
+    final List<RenderParagraph> paragraphs = await pumpParagraphs(tester);
+    final TestGesture gesture = await tester.startGesture(
+      _positionAt(paragraphs[0], 5),
+      kind: PointerDeviceKind.touch,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    for (final (int, int) step in <(int, int)>[
+      (0, 8), (1, 5), (2, 5), (3, 8),
+    ]) {
+      await gesture.moveTo(_positionAt(paragraphs[step.$1], step.$2));
+      await tester.pump();
+    }
+    // 继续往下，手指离开最后一段（真机上很常见的「拖到底」）。
+    final Offset last = _positionAt(paragraphs[3], 8);
+    await gesture.moveTo(Offset(last.dx, last.dy + 200));
+    await tester.pump();
+
+    expect(_selectionOf(paragraphs[1]), (0, _lines[1].length));
+    expect(_selectionOf(paragraphs[2]), (0, _lines[2].length));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('逐帧反向拖选（真机式多次 move）：中间各段仍整段选中', (WidgetTester tester) async {
+    final List<RenderParagraph> paragraphs = await pumpParagraphs(tester);
+    final TestGesture gesture = await tester.startGesture(
+      _positionAt(paragraphs[3], 12),
+      kind: PointerDeviceKind.touch,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    for (final (int, int) step in <(int, int)>[
+      (3, 4), (2, 13), (2, 5), (1, 12), (1, 5), (0, 8),
+    ]) {
+      await gesture.moveTo(_positionAt(paragraphs[step.$1], step.$2));
+      await tester.pump();
+    }
+    expect(_selectionOf(paragraphs[1]), (0, _lines[1].length));
+    expect(_selectionOf(paragraphs[2]), (0, _lines[2].length));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('滚动容器里把手指拖出视口下沿：中间各段仍整段选中', (WidgetTester tester) async {
+    final List<RenderParagraph> paragraphs = await pumpParagraphs(
+      tester,
+      buildScroller: (Widget child) => widgets.ListView(children: <Widget>[child]),
+    );
+    final TestGesture gesture = await tester.startGesture(
+      _positionAt(paragraphs[0], 5),
+      kind: PointerDeviceKind.touch,
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await gesture.moveTo(_positionAt(paragraphs[1], 8));
+    await tester.pump();
+    await gesture.moveTo(_positionAt(paragraphs[2], 8));
+    await tester.pump();
+    // 手指拖出视口下沿（真机上继续往下拖的常见形态）。
+    await gesture.moveTo(const Offset(100, 700));
+    await tester.pump();
+
+    expect(_selectionOf(paragraphs[1]), (0, _lines[1].length));
+    expect(_selectionOf(paragraphs[2]), (0, _lines[2].length));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('手指刚滑出行框（合法的纵向拖拽）仍按手指定位', (WidgetTester tester) async {
     final List<RenderParagraph> paragraphs = await pumpParagraphs(tester);
     // 从第 2 段第 2 个字符起，向右下拖出该段最后一行一点点。
