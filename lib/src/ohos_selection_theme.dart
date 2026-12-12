@@ -298,9 +298,9 @@ class OhosSelectionTheme {
   // ---------------------------------------------------------------------------
 
   /// 镜片尺寸：原生 112 × 72vp、圆角 36vp（胶囊）、放大 1.4 倍。
-  /// 按产品要求比原生收一点，再逐次回调：现在是 **109 × 72**（宽高同比 1.014，
-  /// 与原生同高、略窄 3vp），圆角取高度一半（仍严格是胶囊）。
-  static const double magnifierWidth = 109;
+  /// 按产品要求比原生收一点，再逐次回调：现在是 **110 × 72**（与原生仅差 2vp，
+  /// 视觉上基本等宽），圆角取高度一半（仍严格是胶囊）。
+  static const double magnifierWidth = 110;
   static const double magnifierHeight = 72;
   static const double magnifierCornerRadius = magnifierHeight / 2;
   static const double magnifierScale = 1.4;

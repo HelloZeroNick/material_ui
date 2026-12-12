@@ -59,28 +59,28 @@ void main() {
     await pumpMagnifier(tester, infoAt(100));
 
     // 中心应在 (100, caretY - 70)，即左上角 (46, 204.5)。
-    expect(lensTopLeft(tester), const Offset(45.5, 204));
-    expect(lensSize(tester), const Size(109, 72));
+    expect(lensTopLeft(tester), const Offset(45, 204));
+    expect(lensSize(tester), const Size(110, 72));
   });
 
   testWidgets('镜片跟手且有拖尾：一帧内不会跳到位，随后收敛到新目标', (WidgetTester tester) async {
     final ValueNotifier<MagnifierInfo> notifier = await pumpMagnifier(tester, infoAt(100));
-    expect(lensTopLeft(tester).dx, 45.5);
+    expect(lensTopLeft(tester).dx, 45);
 
     notifier.value = infoAt(300);
     // 弹簧 ticker 的第一帧读到的 elapsed 是 0（这正是不能用 animateWith 的原因），
     // 所以起步要再走一帧才看得见位移。
     await tester.pump();
-    expect(lensTopLeft(tester).dx, 45.5);
+    expect(lensTopLeft(tester).dx, 45);
     await tester.pump(const Duration(milliseconds: 16));
     final double firstFrame = lensTopLeft(tester).dx;
     // 弹簧起步：动了一点，但远没到位（这里差 200，硬跟手会直接是 248）。
-    expect(firstFrame, greaterThan(45.5));
+    expect(firstFrame, greaterThan(45));
     expect(firstFrame, lessThan(200));
 
     await tester.pump(const Duration(milliseconds: 800));
     await tester.pump(const Duration(milliseconds: 800));
-    expect(lensTopLeft(tester).dx, moreOrLessEquals(245.5, epsilon: 1));
+    expect(lensTopLeft(tester).dx, moreOrLessEquals(245, epsilon: 1));
   });
 
   /// 让所有弹簧逐帧跑完（一次性 `pump(2s)` 只渲染一帧，中途收拢的果冻看不到）。
@@ -114,12 +114,12 @@ void main() {
 
     final List<double> heights = await dragFrames(tester, notifier, fromX: 100, pxPerFrame: 16);
     // 宽度始终是基准宽（一点都不能撑大），高度则被压下去。
-    expect(lensSize(tester).width, moreOrLessEquals(109, epsilon: 0.5));
+    expect(lensSize(tester).width, moreOrLessEquals(110, epsilon: 0.5));
     expect(heights.reduce((double a, double b) => a < b ? a : b), lessThan(63));
 
     // 停下来之后回到胶囊原尺寸。
     await settle(tester);
-    expect(lensSize(tester).width, moreOrLessEquals(109, epsilon: 1));
+    expect(lensSize(tester).width, moreOrLessEquals(110, epsilon: 1));
     expect(lensSize(tester).height, moreOrLessEquals(72, epsilon: 1));
   });
 
@@ -186,12 +186,12 @@ void main() {
       flattest = size.height < flattest ? size.height : flattest;
     }
     // 上下走位与横向同一套：只压扁，不撑宽。
-    expect(lensSize(tester).width, moreOrLessEquals(109, epsilon: 0.5));
+    expect(lensSize(tester).width, moreOrLessEquals(110, epsilon: 0.5));
     expect(flattest, lessThan(69));
 
     // 停下来后回到胶囊原尺寸。
     await settle(tester);
-    expect(lensSize(tester).width, moreOrLessEquals(109, epsilon: 1));
+    expect(lensSize(tester).width, moreOrLessEquals(110, epsilon: 1));
     expect(lensSize(tester).height, moreOrLessEquals(72, epsilon: 1));
   });
 
@@ -200,18 +200,18 @@ void main() {
     // 显示与动画 —— 这条守住"不要因为 shader 让放大镜整个消失"。
     final ValueNotifier<MagnifierInfo> notifier = await pumpMagnifier(tester, infoAt(100));
     expect(find.byType(RawMagnifier), findsOneWidget);
-    expect(lensSize(tester), const Size(109, 72));
+    expect(lensSize(tester), const Size(110, 72));
 
     notifier.value = infoAt(300);
     await tester.pump(const Duration(milliseconds: 16));
     await settle(tester);
-    expect(lensSize(tester), const Size(109, 72));
+    expect(lensSize(tester), const Size(110, 72));
   });
 
   testWidgets('放大矩阵与 SDK 的 RawMagnifier 一致（不产生偏移）', (WidgetTester tester) async {
     // 直接对比两套公式的平移项：SDK 是 scale*(-focal - center) + center。
     // 少乘 (1 - scale) 那项会让画面整体往左上偏，这里把它钉死。
-    const Size size = Size(109, 72);
+    const Size size = Size(110, 72);
     final Offset center = size.center(Offset.zero);
     const double scale = 1.4;
     const Offset focal = Offset(37, -12);
@@ -245,6 +245,6 @@ void main() {
     notifier.value = infoAt(340);
     await tester.pump();
     // 重新出现是"凭空就位"，不从上一次的位置滑过来。
-    expect(lensTopLeft(tester), const Offset(285.5, 204));
+    expect(lensTopLeft(tester), const Offset(285, 204));
   });
 }

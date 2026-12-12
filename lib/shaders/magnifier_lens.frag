@@ -73,7 +73,9 @@ void main() {
   vec4 base = texture(uTexture, clamp(p + shift, vec2(0.0), vec2(1.0)));
 
   // ---- 色散（prism 的 part）：同样只在倒角内 ----
-  float partReach = bevel * 1.2;
+  // 收敛范围收在倒角以内（1.2 → 0.95 倍倒角）：彩边更窄更细，不会往镜片内部
+  // 多探出一截。
+  float partReach = bevel * 0.95;
   if (uDispersion > 0.0 && inset < partReach) {
     vec2 part = normal.yx * 0.5 * uDispersion
         * (0.6 + 0.4 * abs(normal.y))
