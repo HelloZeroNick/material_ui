@@ -402,7 +402,17 @@ class _RenderLensOptics extends RenderProxyBox {
   static const double _refraction = 6;
 
   /// 色散强度（逻辑像素）：R 与 B 沿法线拉开的最大半宽。
-  static const double _dispersion = 0.55;
+  ///
+  /// 0.55 → 0.72：彩边更明显一点。只加宽度不加范围 —— 收敛圈仍由 [_bevel]
+  /// 决定（倒角 × 0.95），所以色散依旧只在贴边一圈，不会漫到镜片中间。
+  static const double _dispersion = 0.72;
+
+  /// 镜片投影：照工具栏（`selection_toolbar.dart` 的 capsule）那套参数 ——
+  /// 6% 黑、20 模糊、下移 4。镜片小、贴着文字，用同一档的淡阴影既能把它"托"起来，
+  /// 又不会比工具栏更抢眼。
+  static const List<BoxShadow> _shadows = <BoxShadow>[
+    BoxShadow(color: Color(0x1A000000), blurRadius: 20, offset: Offset(0, 4)),
+  ];
 
   /// 倒角宽度（逻辑像素）：折射/色散只在贴边这么宽的一圈内生效。
   ///
@@ -477,6 +487,24 @@ class _RenderLensOptics extends RenderProxyBox {
       return;
     }
     context.pushLayer(BackdropFilterLayer(filter: _buildFilter(offset)), super.paint, offset);
+  }
+}
+
+/// 镜片的淡投影：一个圆角胶囊形状、完全透明的盒子，只投阴影。
+///
+/// 单独一层，是因为光学层被 `ClipPath` 裁住、投影画不到外面；而 `BoxShadow` 需要
+/// 一个实心形状才会有边界，所以这里用一个铺满的透明 `DecoratedBox` 承担。
+class _LensShadow extends StatelessWidget {
+  const _LensShadow();
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.all(Radius.circular(1000)),
+        boxShadow: _RenderLensOptics._shadows,
+      ),
+    );
   }
 }
 
@@ -836,37 +864,47 @@ class _OhosTextMagnifierState extends State<OhosTextMagnifier> with TickerProvid
             final ui.FragmentShader? shader = _shader;
             // shader 未就绪（首次加载 / 后端不支持）：先用 RawMagnifier 的纯放大，
             // 避免镜片闪一下空白。
-            if (shader == null) {
-              return RawMagnifier(
-                size: lens.size,
-                magnificationScale: OhosSelectionTheme.magnifierScale,
-                focalPointOffset: focalPoint,
-                clipBehavior: Clip.hardEdge,
-                decoration: _lensDecoration(opacity, radius),
-                child: border,
-              );
-            }
-
-            // 光学层：裁成胶囊后，一次 BackdropFilter 完成放大 + 折射 + 色散。
-            // 描边作为它的 child 画在滤镜之上，保持清晰。
-            //
-            // [Align.topLeft] 是必须的：默认会居中，`_RenderLensOptics` 拿到的
-            // `offset` 就不再是镜片左上角，放大矩阵的不动点会跟着偏。
-            return Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox.fromSize(
-                size: lens.size,
-                child: ClipPath(
-                  clipper: _LensClipper(radius),
-                  child: _LensOptics(
-                    lens: lens,
-                    canvas: Offset.zero & screen,
-                    focalPoint: focalPoint,
-                    shader: shader,
+            final Widget body = shader == null
+                ? RawMagnifier(
+                    size: lens.size,
+                    magnificationScale: OhosSelectionTheme.magnifierScale,
+                    focalPointOffset: focalPoint,
+                    clipBehavior: Clip.hardEdge,
+                    decoration: _lensDecoration(opacity, radius),
                     child: border,
-                  ),
+                  )
+                // 光学层：裁成胶囊后，一次 BackdropFilter 完成放大 + 折射 + 色散。
+                // 描边作为它的 child 画在滤镜之上，保持清晰。
+                //
+                // [Align.topLeft] 是必须的：默认会居中，`_RenderLensOptics` 拿到的
+                // `offset` 就不再是镜片左上角，放大矩阵的不动点会跟着偏。
+                : Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox.fromSize(
+                      size: lens.size,
+                      child: ClipPath(
+                        clipper: _LensClipper(radius),
+                        child: _LensOptics(
+                          lens: lens,
+                          canvas: Offset.zero & screen,
+                          focalPoint: focalPoint,
+                          shader: shader,
+                          child: border,
+                        ),
+                      ),
+                    ),
+                  );
+
+            // 投影：光学层自己往外画不了东西（裁剪在它外面），所以阴影单独铺一层
+            // 垫在底下，形状与镜片完全一致。参数照工具栏那套（见 [_shadows]）。
+            return Stack(
+              children: <Widget>[
+                Positioned.fromRect(
+                  rect: Rect.fromLTWH(0, 0, lens.width, lens.height),
+                  child: Opacity(opacity: opacity, child: const _LensShadow()),
                 ),
-              ),
+                body,
+              ],
             );
           },
         ),
