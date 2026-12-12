@@ -2088,74 +2088,6 @@ class _SelectableFragment
   bool _isVerticallyOutside(Offset point) =>
       point.dy < _rect.top || point.dy > _rect.bottom;
 
-  /// 这条边事件是否属于本段：**离指针最近的可选段落**才拥有这条边。
-  ///
-  /// 用「离指针最近」而不是「坐标落在本段 ± 半行内」，是因为半行余量只覆盖
-  /// 「手指刚滑出行框」，真实的纵向拖出必然超过半行，会把归属者误判成被摊派者，
-  /// 端点退回 `SelectionUtils.adjustDragOffset` 的角点吸附（= 往前/往后全选）。
-  ///
-  /// 也不能只看「本段上一帧是否持有端点」：段落会先当端点归属者、再被摊派，
-  /// 陈旧端点会让中间段落误判成归属者（表现为「各段在手指跨过段界处丢选择」）。
-  ///
-  /// 「离指针最近」在这两种情形下都成立：
-  ///
-  /// - 指针拖出整块文本 → 指针方向上紧邻的那一段最近，仍按手指 x 定位；
-  /// - 指针沿途摊派到的段落 → 总有一段离指针更近（真正持有端点的那段）。
-  ///
-  /// 只比较**纵向**距离：跨段落摊派只发生在纵向，横向由 `EdgeClampingSelectionScope`
-  /// 处理。也只在指针纵向越出本段时才遍历，行内拖选不走这里。
-  bool _ownsEdge(Offset globalPosition, Offset localPosition) {
-    if (_isEventForThisBlock(localPosition)) {
-      return true;
-    }
-    final double myGap = _verticalGap(
-      globalPosition,
-      paragraph.localToGlobal(Offset.zero) & paragraph.size,
-    );
-    if (myGap <= 0) {
-      return true;
-    }
-    RenderObject? root = paragraph;
-    while (root!.parent != null) {
-      root = root.parent;
-    }
-    bool foundCloser = false;
-    void visit(RenderObject node) {
-      if (foundCloser) {
-        return;
-      }
-      if (node is RenderParagraph &&
-          node != paragraph &&
-          node.attached &&
-          node.hasSize &&
-          // 可选段落才参与比较：非可选文本没有 registrar，不该影响归属。
-          node.registrar != null &&
-          _verticalGap(
-                globalPosition,
-                node.localToGlobal(Offset.zero) & node.size,
-              ) <
-              myGap - 0.5) {
-        foundCloser = true;
-        return;
-      }
-      node.visitChildren(visit);
-    }
-
-    visit(root);
-    return !foundCloser;
-  }
-
-  /// [point] 到 [rect] 的纵向距离（在矩形内为 0）。
-  static double _verticalGap(Offset point, Rect rect) {
-    if (point.dy < rect.top) {
-      return rect.top - point.dy;
-    }
-    if (point.dy > rect.bottom) {
-      return point.dy - rect.bottom;
-    }
-    return 0;
-  }
-
   /// 这条边事件是不是「本段该管的那一份」。
   ///
   /// ## 为什么需要判断归属
@@ -2186,6 +2118,115 @@ class _SelectableFragment
     final double slack =
         math.max(paragraph._textPainter.preferredLineHeight / 2, 1.0);
     return dy >= _rect.top - slack && dy <= _rect.bottom + slack;
+  }
+
+  /// 这条边是否归本段：指针落在本段附近，或**指针与本段之间没有挡着的可选段落**。
+  ///
+  /// 只靠 [_isEventForThisBlock]（± 半行）不够：真实的纵向拖出必然超过半行，
+  /// 真正持有端点的段落会被误判成被摊派者，端点退回
+  /// `SelectionUtils.adjustDragOffset` 的角点吸附 —— 也就是「往前/往后全选」。
+  ///
+  /// 但也不能简单地取「全树离指针最近的段落」：相邻段落、滚动列表 `cacheExtent`
+  /// 缓存的离屏子节点、同屏其它可选文本都会比本段更近，同样会把归属者让出去。
+  /// 所以候选段落必须同时满足：
+  ///
+  /// 1. **位于本段与指针之间**（真正挡在端点去路上的那些段落）；
+  /// 2. **在同一个最近滚动视口内**（排除页面别处的、以及另一个滚动容器里的文本）；
+  /// 3. **在该视口的可见范围内**（排除 `cacheExtent` 缓存的离屏段落）。
+  ///
+  /// 被摊派到的中间段落一定满足 1，端点在它们之外；而相邻/离屏段落不满足 2、3。
+  bool _ownsEdge(Offset globalPosition, Offset localPosition) {
+    if (_isEventForThisBlock(localPosition)) {
+      return true;
+    }
+    final Rect myRect = _globalRect(paragraph);
+    final double myGap = _verticalGap(globalPosition, myRect);
+    if (myGap <= 0) {
+      return true;
+    }
+    final RenderAbstractViewport? viewport = _nearestViewport(paragraph);
+    final Rect? visibleRect = viewport == null ? null : _globalBounds(viewport);
+    RenderObject? root = paragraph;
+    while (root!.parent != null) {
+      root = root.parent;
+    }
+
+    bool foundCloser = false;
+    void visit(RenderObject node) {
+      if (foundCloser) {
+        return;
+      }
+      if (node is RenderParagraph &&
+          node != paragraph &&
+          node.attached &&
+          node.hasSize &&
+          // 只有可选段落才参与比较：普通文本没有 registrar，不该影响归属。
+          node.registrar != null) {
+        final Rect rect = _globalRect(node);
+        if (_verticalGap(globalPosition, rect) < myGap - 0.5 &&
+            _isBetween(rect, myRect, globalPosition) &&
+            identical(_nearestViewport(node), viewport) &&
+            (visibleRect == null || visibleRect.overlaps(rect))) {
+          foundCloser = true;
+          return;
+        }
+      }
+      node.visitChildren(visit);
+    }
+
+    visit(root);
+    return !foundCloser;
+  }
+
+  /// [candidate] 是否夹在 [mine] 与指针之间（即挡在端点去路上）。
+  static bool _isBetween(Rect candidate, Rect mine, Offset pointer) {
+    if (pointer.dy > mine.bottom) {
+      // 指针在本段下方：候选必须紧接在本段下方、且不超出指针。
+      return candidate.top >= mine.bottom - 0.5 &&
+          candidate.top <= pointer.dy + 0.5;
+    }
+    if (pointer.dy < mine.top) {
+      // 指针在本段上方：候选必须紧接在本段上方、且不超出指针。
+      return candidate.bottom <= mine.top + 0.5 &&
+          candidate.bottom >= pointer.dy - 0.5;
+    }
+    return false;
+  }
+
+  /// 段落（或任意渲染对象）在全局坐标下的矩形。
+  static Rect _globalRect(RenderParagraph node) =>
+      node.localToGlobal(Offset.zero) & node.size;
+
+  /// 渲染对象的局部边界换算到全局坐标。
+  static Rect _globalBounds(RenderAbstractViewport node) {
+    final RenderObject object = node as RenderObject;
+    return MatrixUtils.transformRect(
+      object.getTransformTo(null),
+      object.paintBounds,
+    );
+  }
+
+  /// 离 [node] 最近的滚动视口（同一滚动容器内的段落共享它）。
+  static RenderAbstractViewport? _nearestViewport(RenderObject node) {
+    RenderObject? current = node;
+    while (current != null) {
+      if (current is RenderAbstractViewport) {
+        return current;
+      }
+      current = current.parent;
+    }
+    return null;
+  }
+
+  /// [point] 到 [rect] 的纵向距离（在矩形内为 0）。
+  static double _verticalGap(Offset point, Rect rect) {
+    if (point.dy < rect.top) {
+      return rect.top - point.dy;
+    }
+    if (point.dy > rect.bottom) {
+      return point.dy - rect.bottom;
+    }
+    return 0;
   }
 
   /// 若 [position] 恰好落在「换行符之后」（= 下一行行首），把端点收回换行符之前。
