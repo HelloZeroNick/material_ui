@@ -298,21 +298,23 @@ class OhosSelectionTheme {
   // ---------------------------------------------------------------------------
 
   /// 镜片尺寸：原生 112 × 72vp、圆角 36vp（胶囊）、放大 1.4 倍。
-  /// 按产品要求整体收一点点：**104 × 68**，圆角取高度一半（仍严格是胶囊）。
-  static const double magnifierWidth = 104;
-  static const double magnifierHeight = 68;
+  /// 按产品要求比原生收一点，再逐次回调：现在是 **109 × 72**（宽高同比 1.014，
+  /// 与原生同高、略窄 3vp），圆角取高度一半（仍严格是胶囊）。
+  static const double magnifierWidth = 109;
+  static const double magnifierHeight = 72;
   static const double magnifierCornerRadius = magnifierHeight / 2;
   static const double magnifierScale = 1.4;
 
   /// 镜片中心在参考点上方 70vp（原生 `MAGNIFIER_OFFSETY` = 80vp）。
   ///
   /// 产品的评价口径是「镜片下沿离参考点（手指/光标）多远」：
-  /// 原生 80 − 72/2 = 44 → 现在 70 − 68/2 = **34**，比原生少 10vp，也比上一版
-  /// （74 − 36 = 38）再少 4vp。仍然留得住手指高度，不会盖到指尖。
+  /// 原生 80 − 72/2 = 44 → 现在 70 − 72/2 = **34**，比原生少 10vp，仍留得住
+  /// 手指高度（镜片高度 72 后下沿位置与最初一版一致）。
   static const double magnifierVerticalOffset = 70;
 
   /// 阴影 23vp / 强度 0.05；外轮廓 3（render 侧按 px 处理）+ 白色 50%
-  /// （暗色 80%）。
+  /// （原生暗色会提到 80%，本包按产品要求亮暗统一用 50%，见
+  /// `OhosTextMagnifier` 里的描边注释）。
   static const double magnifierShadowSize = 23;
   static const double magnifierShadowStrength = 0.05;
 
@@ -323,7 +325,16 @@ class OhosSelectionTheme {
   /// 渲染服务的像素值。换算成逻辑像素要除以 `devicePixelRatio`，否则 3x 屏上会粗 3 倍
   /// —— 之前就是这么写粗的。
   static const double magnifierBorderWidthPx = 3;
+
+  /// 描边不透明度：本包亮暗**统一**取亮色这档。
+  ///
+  /// 原生（`magnifier.h` 的 `MAGNIFIER_BORDEROPACITY_LIGHT/DARK`）在暗色下提到
+  /// 80%（[magnifierBorderOpacityDark]），因为深色背景上 50% 的白圈几乎看不见；
+  /// 但本包的镜片底是同样的半透明玻璃，提高不透明度反而让白边变成一条抢眼的实线，
+  /// 且两个模式观感割裂。产品要求一致，故只用一个值。
   static const double magnifierBorderOpacityLight = 0.5;
+
+  /// 原生暗色档（0.8），**当前未使用**，保留作来源对照。
   static const double magnifierBorderOpacityDark = 0.8;
 
   /// 淡入/淡出 150ms，`Curves::FRICTION`。

@@ -43,6 +43,7 @@ dev_dependencies:
 flutter:
   shaders:
     - packages/material_ui/shaders/ink_sparkle.frag
+    - packages/material_ui/shaders/magnifier_lens.frag
 
 topics:
   - ui

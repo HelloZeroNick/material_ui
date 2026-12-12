@@ -1,0 +1,33 @@
+changelog: |
+  - On OpenHarmony, `OhosTextMagnifier` now animates like the spring-driven
+    selection lens it borrows from: its capsule is no longer pinned to the
+    gesture every frame. The lens is driven by a critically damped spring, so it
+    trails the finger slightly instead of sticking to it, then swaps to a
+    bouncier spring once the finger rests (90ms of silence) to overshoot a hair
+    and settle. Fast drags stretch the capsule horizontally and squash it
+    vertically in proportion to the spring's velocity and braking acceleration
+    and the capsule's corner radius follows the resulting height. The jelly
+    squashes only - the capsule gets shorter but never wider - and it follows
+    the combined horizontal and vertical motion, so dragging up and down
+    (across lines, or while the field scrolls) squashes it exactly like dragging
+    sideways does. How far it squashes is driven by the spring's acceleration
+    rather than its speed, so a slow drag barely deforms the capsule while a
+    fast one or a flick squashes it most, and it always returns to its full size
+    once the gesture stops. The magnified content still samples the column
+    under the finger and the row of the caret, so the text being magnified stays
+    aligned with the finger while the lens catches up.
+  - The lens now snaps straight to its target when it first appears (and skips
+    the animation when the caret leaves the field), so it never flies in from
+    wherever it was last shown.
+  - The lens outline now uses the same white at 50% in both light and dark mode
+    instead of raising it to 80% in the dark, so the two modes look the same.
+  - The lens now refracts its backdrop: a fragment shader bends what lies under
+    its rim the way a thick piece of glass would, and parts red from blue in a
+    thin band along that rim. Both follow the approach in prism_ui's
+    `liquid_glass.frag`, narrowed to a capsule (no superellipse, goo, frost,
+    highlight or ground) and with the colour parting kept well under half of
+    prism's width. The shader also does the magnification, so the whole lens is a
+    single filter pass. `ImageFilter.shader` is Impeller-only, so on any other
+    backend the lens falls back to the plain `RawMagnifier` magnifier and keeps
+    its spring, jelly and outline unchanged.
+version: minor
