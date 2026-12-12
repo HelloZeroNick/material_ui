@@ -70,31 +70,6 @@ Future<TestGesture> _longPressFirstRow(WidgetTester tester) async {
 int _selectionLength() =>
     SelectionMenuSelectionCache.plainText?.length ?? 0;
 
-/// 选区覆盖到的最大段落序号；没选中任何段落时返回 -1。
-int _lastSelectedParagraph() {
-  final String? text = SelectionMenuSelectionCache.plainText;
-  if (text == null || text.isEmpty) {
-    return -1;
-  }
-  int last = -1;
-  for (final RegExpMatch match
-      in RegExp(r'段落(\d+) ').allMatches(text)) {
-    final int index = int.parse(match.group(1)!);
-    if (index > last) {
-      last = index;
-    }
-  }
-  return last;
-}
-
-/// 视口里当前可见的最大段落序号。
-int _lastVisibleParagraph(ScrollController controller) {
-  final double bottom =
-      controller.offset + controller.position.viewportDimension;
-  // 每段 48vp（见 _pumpList）。
-  return (bottom / _rowHeight).floor();
-}
-
 void main() {
   testWidgets('长按拖到视口底部之外会持续滚动，选区跟着延伸', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
@@ -236,72 +211,6 @@ void main() {
         afterUp,
         reason: '手指抬起后必须停止自动滚动',
       );
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
-  testWidgets('滚动后选区必须覆盖到新出现的段落（不只是滚动前那一屏）', (tester) async {
-    // 回归：自动滚动只推进了 ScrollPosition，SDK 不会因此重算选区端点
-    // （它只在指针 move 时派发 SelectionEdgeUpdateEvent）。表现为「滚是滚了，
-    // 但选区停在滚动前那一屏」——实测滚到段落 24，选区只到段落 13。
-    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
-    try {
-      final ScrollController controller = await _pumpList(tester, rows: 60);
-
-      final TestGesture gesture = await _longPressFirstRow(tester);
-      final Rect viewport = tester.getRect(find.byType(ListView));
-      await gesture.moveTo(Offset(viewport.center.dx, viewport.bottom + 60));
-      for (int i = 0; i < 30; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-
-      final int lastSelected = _lastSelectedParagraph();
-      final int lastVisible = _lastVisibleParagraph(controller);
-
-      expect(
-        controller.offset,
-        greaterThan(200),
-        reason: '前置条件：应当已经自动滚动',
-      );
-      expect(
-        lastSelected,
-        greaterThanOrEqualTo(lastVisible - 1),
-        reason: '选区要跟着滚出去的内容延伸：'
-            '滚动后可见到段落$lastVisible，但选区只到段落$lastSelected',
-      );
-
-      await gesture.up();
-      await tester.pumpAndSettle();
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
-  testWidgets('滚出视口后重派端点不产生 NaN（不触发 drag target 断言）', (tester) async {
-    // 回归：内容滚出视口后，段落的 getTransformTo 会算出非有限值，_clamp 拿这个
-    // 退化的行矩形去 clamp 坐标就得到 NaN。NaN 顺着事件传到 SDK，在
-    // EdgeDraggingAutoScroller._scroll 里触发
-    // 「Drag target size is larger than scrollable size」断言（真机报错文本）。
-    debugDefaultTargetPlatformOverride = TargetPlatform.ohos;
-    try {
-      final ScrollController controller = await _pumpList(tester, rows: 200);
-
-      final TestGesture gesture = await _longPressFirstRow(tester);
-      final Rect viewport = tester.getRect(find.byType(ListView));
-      // 横向同时拖出视口，逼出 NaN 分支。
-      await gesture.moveTo(Offset(viewport.right + 200, viewport.bottom + 80));
-      for (int i = 0; i < 40; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-
-      // 断言没炸就说明 NaN 没有传进 SDK；再确认滚动确实发生了。
-      expect(controller.offset, greaterThan(0));
-      expect(tester.takeException(), isNull,
-          reason: '重派端点事件不该把 NaN 坐标传给 SDK');
-
-      await gesture.up();
-      await tester.pumpAndSettle();
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

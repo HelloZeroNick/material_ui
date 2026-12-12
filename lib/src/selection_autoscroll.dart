@@ -35,8 +35,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-import 'selection_edge_clamp.dart'
-    show EdgeClampingSelectionAccess, EdgeClampingSelectionContainerDelegate;
 import 'selection_menu.dart' show SelectionMenuSelectionCache;
 
 /// 长按拖选到视口边缘时自动滚动。
@@ -90,16 +88,12 @@ class _VerticalSelectionAutoScrollGuardState
   /// 子树里的纵向滚动容器（缓存；卸载后重找）。
   ScrollableState? _scrollable;
 
-  /// 指尖的全局位置；null 表示没有正在跟踪的手指。
-  double? _fingerX;
+  /// 指尖的全局纵向位置；null 表示没有正在跟踪的手指。
   double? _fingerY;
 
   /// 视口在全局坐标里的上下边界。
   double? _viewportTop;
   double? _viewportBottom;
-
-  /// 视口的完整全局矩形（夹取端点坐标要用横向边界）。
-  Rect? _viewportRect;
 
   /// 按下时刻与位置，用于判定长按。
   ///
@@ -184,7 +178,6 @@ class _VerticalSelectionAutoScrollGuardState
     if (scrollable == null) {
       _viewportTop = null;
       _viewportBottom = null;
-      _viewportRect = null;
       return;
     }
     final RenderObject? renderObject = scrollable.context.findRenderObject();
@@ -194,11 +187,9 @@ class _VerticalSelectionAutoScrollGuardState
       final Offset topLeft = renderObject.localToGlobal(Offset.zero);
       _viewportTop = topLeft.dy;
       _viewportBottom = topLeft.dy + renderObject.size.height;
-      _viewportRect = topLeft & renderObject.size;
     } else {
       _viewportTop = null;
       _viewportBottom = null;
-      _viewportRect = null;
     }
   }
 
@@ -208,7 +199,6 @@ class _VerticalSelectionAutoScrollGuardState
     }
     _downTime = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     _downPosition = event.position;
-    _fingerX = event.position.dx;
     _fingerY = event.position.dy;
     _dragging = false;
     _velocity = 0;
@@ -218,7 +208,6 @@ class _VerticalSelectionAutoScrollGuardState
     if (!widget.enabled) {
       return;
     }
-    _fingerX = event.position.dx;
     _fingerY = event.position.dy;
     final Offset? down = _downPosition;
     final Duration? downTime = _downTime;
@@ -226,11 +215,6 @@ class _VerticalSelectionAutoScrollGuardState
       return;
     }
     if (!_dragging) {
-      // 只有触摸类指针才有「长按拖选」；鼠标是按下即拖选，不能接管，
-      // 否则会把 SDK 的拖选变成「从起点重选」（实测会让拖出手柄的用例选过头）。
-      if (!_isTouchLike(event.kind)) {
-        return;
-      }
       // 长按拖选：按下后经过长按时长，并且确实在拖（不是原地长按）。
       final bool longEnough = SchedulerBinding
               .instance
@@ -255,13 +239,6 @@ class _VerticalSelectionAutoScrollGuardState
     }
     _updateVelocity();
   }
-
-  /// 触摸类指针（长按拖选只在这些设备上发生）。
-  bool _isTouchLike(PointerDeviceKind kind) =>
-      kind == PointerDeviceKind.touch ||
-      kind == PointerDeviceKind.stylus ||
-      kind == PointerDeviceKind.invertedStylus ||
-      kind == PointerDeviceKind.unknown;
 
   /// 按指尖越界深度算滚动速度。
   void _updateVelocity() {
@@ -334,56 +311,15 @@ class _VerticalSelectionAutoScrollGuardState
     );
     if (next != position.pixels) {
       position.jumpTo(next);
-      // 关键：内容滚了，但手指没动 —— SDK 只在指针 move 时重算选区端点，
-      // 所以这里必须按同一个手指坐标再派发一次端点事件，否则选区停在滚动前
-      // 那一屏（实测滚到段落 24，选区只到段落 13）。
-      _reselectAtFinger();
     } else {
       // 已经到头：停下，避免空转。
       _stopTicker();
     }
   }
 
-  /// 按当前手指位置重新派发「选区终点」事件。
-  ///
-  /// 手指位置不变，但内容已经滚动，同一个屏幕坐标就落在新的文字上，
-  /// 选区于是跟着滚出去的内容延伸。
-  void _reselectAtFinger() {
-    final double? fingerY = _fingerY;
-    final double? fingerX = _fingerX;
-    if (fingerY == null || fingerX == null) {
-      return;
-    }
-    final EdgeClampingSelectionContainerDelegate? delegate =
-        EdgeClampingSelectionAccess.maybeOf(context);
-    if (delegate == null) {
-      return;
-    }
-    // 坐标必须夹回滚动容器内：SDK 的 _ScrollableSelectionContainerDelegate 收到
-    // 落在容器外的边缘事件会把位置推成 Offset.infinite
-    // （scrollable.dart 的 _inferPositionRelatedToOrigin），接着
-    // EdgeDraggingAutoScroller._scroll 的断言
-    // 「Drag target size is larger than scrollable size」就失败 —— 真机上表现
-    // 为「拖到边缘时报错」。夹回容器内既避开断言，语义也对：端点只能落在内容上。
-    final double? top = _viewportTop;
-    final double? bottom = _viewportBottom;
-    double y = fingerY;
-    if (top != null && bottom != null) {
-      // 往里收 1vp，避免正好落在边界上被判为「容器外」。
-      y = y.clamp(top + 1, bottom - 1);
-    }
-    double x = fingerX;
-    final Rect? viewportRect = _viewportRect;
-    if (viewportRect != null) {
-      x = x.clamp(viewportRect.left + 1, viewportRect.right - 1);
-    }
-    delegate.extendSelectionEndTo(Offset(x, y));
-  }
-
   void _onUp(PointerEvent event) {
     _downTime = null;
     _downPosition = null;
-    _fingerX = null;
     _fingerY = null;
     _dragging = false;
     _stopTicker();
