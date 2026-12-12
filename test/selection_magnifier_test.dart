@@ -213,7 +213,7 @@ void main() {
     // 少乘 (1 - scale) 那项会让画面整体往左上偏，这里把它钉死。
     const Size size = Size(110, 72);
     final Offset center = size.center(Offset.zero);
-    const double scale = 1.4;
+    const double scale = OhosSelectionTheme.magnifierScale;
     const Offset focal = Offset(37, -12);
 
     final Offset expected = Offset(

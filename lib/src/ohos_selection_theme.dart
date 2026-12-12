@@ -303,7 +303,12 @@ class OhosSelectionTheme {
   static const double magnifierWidth = 110;
   static const double magnifierHeight = 72;
   static const double magnifierCornerRadius = magnifierHeight / 2;
-  static const double magnifierScale = 1.4;
+
+  /// 放大倍率：原生 1.4，按要求**最小化下调**到 1.35。
+  ///
+  /// 只降 0.05：镜片只有 110×72，倍数再高一点画面里的字就太"鼓"，再低则失去
+  /// 放大镜的意义。1.35 仍能明显放大，但边缘的字形不那么歪。
+  static const double magnifierScale = 1.35;
 
   /// 镜片中心在参考点上方 70vp（原生 `MAGNIFIER_OFFSETY` = 80vp）。
   ///

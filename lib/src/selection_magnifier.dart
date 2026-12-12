@@ -18,7 +18,7 @@ import '../material_ui.dart';
 /// `TextMagnifier`（`material/magnifier.dart`）是 Android 的观感：77.37×37.9、
 /// 1.25 倍、灰色蒙层、圆角 20 的方块，并且**位置规则绑在"行"上**（贴着当前行、
 /// 跟手、行切换时做 70ms 位移动画）。鸿蒙的镜片是一枚 **104×68 的胶囊**（原生
-/// 112×72 略收小）、1.4 倍、白色描边、中心固定在参考点上方 70vp：
+/// 112×72 略收小）、放大 1.35 倍、白色描边、中心固定在参考点上方 70vp：
 ///
 /// - 尺寸/倍数/描边/阴影/避让距离见 [OhosSelectionTheme]，取自
 ///   `core/components_ng/pattern/select_overlay/magnifier.h`；
@@ -63,7 +63,7 @@ import '../material_ui.dart';
 ///
 /// ## 镜片里不画任何额外指示
 ///
-/// 镜片显示的就是被放大 1.4 倍的真实内容（文本、选中高亮、光标）。曾经在正中央画过
+/// 镜片显示的就是被放大 1.35 倍的真实内容（文本、选中高亮、光标）。曾经在正中央画过
 /// 一根与手柄同宽同色的竖杆，产品反馈不需要，已移除。
 ///
 /// ## 图层顺序
@@ -271,7 +271,7 @@ class _LensClipper extends CustomClipper<Path> {
   bool shouldReclip(_LensClipper oldClipper) => oldClipper.radius != radius;
 }
 
-/// 放大镜镜片的光学层：一次 `BackdropFilter` 完成「采样背景 + 1.4× 放大 +
+/// 放大镜镜片的光学层：一次 `BackdropFilter` 完成「采样背景 + 1.35× 放大 +
 /// 边缘折射 + 色散」。
 ///
 /// ## 为什么用一个自定义 RenderObject
