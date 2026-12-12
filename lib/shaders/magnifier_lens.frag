@@ -73,8 +73,8 @@ void main() {
   vec4 base = texture(uTexture, clamp(p + shift, vec2(0.0), vec2(1.0)));
 
   // ---- 色散（prism 的 part）：同样只在倒角内 ----
-  // 收敛范围收在倒角以内（1.2 → 0.95 倍倒角）：彩边更窄更细，不会往镜片内部
-  // 多探出一截。
+  // 收敛范围收在倒角以内（0.95 倍倒角）：彩边不会往镜片内部多探出一截。
+  // 整圈宽度由 `uBevel` 决定（Dart 侧的 `_bevel`），这里只在其内再收一点。
   float partReach = bevel * 0.95;
   if (uDispersion > 0.0 && inset < partReach) {
     vec2 part = normal.yx * 0.5 * uDispersion

@@ -26,7 +26,7 @@ changelog: |
     thin band along that rim. Both follow the approach in prism_ui's
     `liquid_glass.frag`, narrowed to a capsule (no superellipse, goo, frost,
     highlight or ground) and with the colour parting kept well under half of
-    prism's width, confined to the inner edge of the bevel so it reads as a thin
+    prism's width, confined to a narrow bevel (6.75dp) so it reads as a thin
     sliver rather than a band. The shader also does the magnification, so the whole lens is a
     single filter pass. `ImageFilter.shader` is Impeller-only, so on any other
     backend the lens falls back to the plain `RawMagnifier` magnifier and keeps
