@@ -103,6 +103,26 @@ class EdgeClampingSelectionContainerDelegate extends StaticSelectionContainerDel
     );
   }
 
+  /// 把选区**终点**移到 [globalPosition]（自动滚动时用）。
+  ///
+  /// SDK 只在指针 move 时派发 [SelectionEdgeUpdateEvent]，所以「手指按住不动、
+  /// 内容在滚」时选区端点不会重算 —— 结果只能选到滚动前那一屏
+  /// （实测滚到段落 24，选区只到段落 13）。自动滚动每推进一帧后调本方法，
+  /// 用同一个手指坐标重新求端点，选区就会跟着滚出去的内容延伸。
+  ///
+  /// **坐标必须夹回滚动容器内**：SDK 的 `_ScrollableSelectionContainerDelegate`
+  /// 收到落在容器外的边缘事件时，会把位置推成 `Offset.infinite`
+  /// （scrollable.dart 的 `_inferPositionRelatedToOrigin`），随后
+  /// `EdgeDraggingAutoScroller._scroll` 里的断言
+  /// 「Drag target size is larger than scrollable size」就会失败 —— 真机上表现为
+  /// 拖到边缘时报错。夹回容器内后既避免了这条断言，语义也对：端点本来就该落在
+  /// 内容上。
+  void extendSelectionEndTo(Offset globalPosition) {
+    dispatchSelectionEvent(
+      SelectionEdgeUpdateEvent.forEnd(globalPosition: globalPosition),
+    );
+  }
+
   @override
   SelectionResult dispatchSelectionEventToChild(
     Selectable selectable,
@@ -162,12 +182,23 @@ class EdgeClampingSelectionContainerDelegate extends StaticSelectionContainerDel
       selectable.getTransformTo(null),
       Offset.zero & selectable.size,
     );
+    if (!block.isFinite || !position.isFinite) {
+      return event;
+    }
     if (position.dy < block.top || position.dy > block.bottom) {
       return event;
     }
 
     final Rect? row = _rowAt(paragraphs, block, position.dy);
     if (row == null) {
+      return event;
+    }
+    // 行矩形可能退化成 NaN：内容滚出视口后，段落的 getTransformTo 会算出
+    // 非有限值。此时**绝不能**拿它去 clamp —— NaN 会顺着事件传到 SDK，
+    // 在 EdgeDraggingAutoScroller._scroll 里触发
+    // 「Drag target size is larger than scrollable size」断言，真机上表现为
+    // 拖到边缘时报错。原样返回，退化成 SDK 原行为。
+    if (!row.isFinite || row.right <= row.left) {
       return event;
     }
 
@@ -300,6 +331,33 @@ class _ParagraphScope extends SingleChildRenderObjectWidget {
 ///    第三击常落在选择手柄上，手柄在 Overlay 里会把命中测试截走）。
 /// 2. 三击后重弹菜单：SDK 的三击分支不会调 `_showToolbar`（双击时弹的菜单是
 ///    单词选区的旧内容），这里用 `SelectionOverlay.showToolbar` 按新选区重弹一次。
+/// 把 [EdgeClampingSelectionContainerDelegate] 暴露给子树。
+///
+/// 自动滚动守卫（selection_autoscroll.dart）需要在滚动后重派选区端点事件，
+/// 但它包在 [EdgeClampingSelectionScope] 的**里面**，拿不到那个 delegate。
+class EdgeClampingSelectionAccess extends InheritedWidget {
+  /// 创建访问点。
+  const EdgeClampingSelectionAccess({
+    super.key,
+    required this.delegate,
+    required super.child,
+  });
+
+  /// 当前的选区 delegate。
+  final EdgeClampingSelectionContainerDelegate delegate;
+
+  /// 取最近的 delegate；没有则返回 null。
+  static EdgeClampingSelectionContainerDelegate? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<EdgeClampingSelectionAccess>()
+        ?.delegate;
+  }
+
+  @override
+  bool updateShouldNotify(EdgeClampingSelectionAccess oldWidget) =>
+      delegate != oldWidget.delegate;
+}
+
 class EdgeClampingSelectionScope extends StatefulWidget {
   /// 创建作用域。
   const EdgeClampingSelectionScope({
@@ -538,7 +596,11 @@ class _EdgeClampingSelectionScopeState extends State<EdgeClampingSelectionScope>
       },
       child: _ParagraphScope(
         key: _scopeKey,
-        child: SelectionContainer(delegate: _delegate, child: widget.child),
+        // 自动滚动守卫要在滚动后重派端点事件，得拿到这个 delegate。
+        child: EdgeClampingSelectionAccess(
+          delegate: _delegate,
+          child: SelectionContainer(delegate: _delegate, child: widget.child),
+        ),
       ),
     );
   }
